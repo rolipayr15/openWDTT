@@ -69,6 +69,13 @@ func run() error {
 		return fmt.Errorf("start VPN: %w", err)
 	}
 	fmt.Println("VPN_READY")
+	if len(os.Args) > 1 && os.Args[1] == "probe" {
+		go func() {
+			if result := probeWindowsInternet(ctx); ctx.Err() == nil {
+				fmt.Println(result)
+			}
+		}()
+	}
 	<-ctx.Done()
 	return nil
 }

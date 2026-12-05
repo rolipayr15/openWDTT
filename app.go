@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.4.0"
+const AppVersion = "0.4.1"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1484,7 +1484,7 @@ func (a *App) readStream(r io.Reader, startTs time.Time, owner *exec.Cmd, fullVP
 							a.log("Системный VPN: "+err.Error(), "error")
 							_ = owner.Process.Kill()
 						} else {
-							a.log("Системный VPN Windows включён.", "success")
+							a.log("Адаптер системного VPN запущен. Проверяем HTTPS.", "info")
 						}
 						continue
 					}

@@ -56,7 +56,7 @@ func (a *App) startWindowsVPN(owner *exec.Cmd, conf string, relayIPs []netip.Add
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(a.vpnExecutable())
+	cmd := exec.Command(a.vpnExecutable(), "probe")
 	cmd.SysProcAttr = sysProcAttr()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -77,11 +77,22 @@ func (a *App) startWindowsVPN(owner *exec.Cmd, conf string, relayIPs []netip.Add
 	go func() {
 		scan := bufio.NewScanner(stdout)
 		for scan.Scan() {
-			if scan.Text() == "VPN_READY" {
+			switch scan.Text() {
+			case "VPN_READY":
 				select {
 				case ready <- struct{}{}:
 				default:
 				}
+			case "VPN_PROBE_OK":
+				a.log("Системный VPN: контрольный сайт отвечает по HTTPS.", "success")
+			case "VPN_PROBE_DNS":
+				a.log("Системный VPN: контрольный DNS-запрос не прошёл.", "warn")
+			case "VPN_PROBE_TLS":
+				a.log("Системный VPN: не удалось установить защищённое HTTPS-соединение.", "warn")
+			case "VPN_PROBE_TCP":
+				a.log("Системный VPN: контрольный сервер недоступен по TCP.", "warn")
+			case "VPN_PROBE_HTTP":
+				a.log("Системный VPN: HTTPS-сервер вернул неожиданный ответ.", "warn")
 			}
 		}
 	}()

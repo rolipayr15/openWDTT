@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const windowsVPNAdapterName = "WinDTT"
+
 type vpnObject = map[string]any
 
 func buildWindowsVPN(conf string, cfg Config, manager *RulesetManager, clientExe, appExe string, relayIPs []netip.Addr) (vpnObject, error) {
@@ -75,7 +77,7 @@ func buildWindowsVPN(conf string, cfg Config, manager *RulesetManager, clientExe
 	}
 	rules = append(rules, userRules...)
 	adapter := vpnObject{
-		"type": "tun", "tag": "win-tun", "interface_name": "WinDTT", "mtu": wg.mtu,
+		"type": "tun", "tag": "win-tun", "interface_name": windowsVPNAdapterName, "mtu": wg.mtu,
 		"address":    []string{"172.31.255.1/30", "fdc4:7d54:23a9::1/126"},
 		"auto_route": true, "strict_route": true, "stack": "gvisor",
 	}
