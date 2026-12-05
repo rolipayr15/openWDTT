@@ -106,6 +106,9 @@ func (a *App) SystemProxyEnable() string {
 	if a.sysProxyOn.Load() {
 		return "" // уже включён
 	}
+	if !WGTunnelActive() {
+		return "Сначала дождитесь подключения WireGuard, затем включите системный прокси."
+	}
 
 	// Поднимаем отдельный листенер без auth на рандомном порту.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

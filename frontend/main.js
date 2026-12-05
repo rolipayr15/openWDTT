@@ -182,7 +182,23 @@ window.addEventListener('load', async () => {
       document.getElementById('full-vpn-row').style.display = '';
       const mode = document.getElementById('full-vpn');
       mode.checked = localStorage.getItem('windtt-full-vpn') === 'true';
-      mode.addEventListener('change', () => localStorage.setItem('windtt-full-vpn', String(mode.checked)));
+      mode.addEventListener('change', async () => {
+        const requested = mode.checked;
+        mode.disabled = true;
+        try {
+          if (state.tunnelRunning) {
+            const error = await window.go.main.App.SetWindowsVPNMode(requested);
+            if (error) throw new Error(error);
+          }
+          localStorage.setItem('windtt-full-vpn', String(requested));
+        } catch (error) {
+          mode.checked = !requested;
+          showToast(String(error), 'error');
+          log(String(error), 'error');
+        } finally {
+          mode.disabled = false;
+        }
+      });
     }
   } catch (e) { console.error('WindowsVPNSupported:', e); }
 
@@ -832,7 +848,6 @@ async function sendCaptcha() {
 // ── События туннеля ─────────────────────────────────────────────────────────────
 
 function onTunnelStatus(s) {
-  document.getElementById('full-vpn').disabled = !!s.running;
   state.tunnelRunning = s.running;
   state.tunnelPaused  = s.paused;
   updateTunnelUI();

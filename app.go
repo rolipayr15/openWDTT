@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.4.1"
+const AppVersion = "0.4.2"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1870,6 +1870,29 @@ func (a *App) pingLoop(stop chan struct{}) {
 			runtime.EventsEmit(a.ctx, "tunnel:ping", time.Since(start).Milliseconds())
 		}
 	}
+}
+
+// SetWindowsVPNMode applies the requested mode to the running profile.
+func (a *App) SetWindowsVPNMode(enabled bool) string {
+	if enabled {
+		if !vpnHasAdministrator() {
+			return "Для системного VPN запустите WinDTT от имени администратора."
+		}
+		if _, err := os.Stat(a.vpnExecutable()); err != nil {
+			return "WinDTT-VPN.exe не найден. Распакуйте оба EXE из ZIP релиза."
+		}
+	}
+	a.tunnelMu.Lock()
+	running := a.tunnelRunning
+	params := a.lastTunnelParams
+	a.tunnelMu.Unlock()
+	if !running || params == nil || params.fullVPN == enabled {
+		return ""
+	}
+	a.SystemProxyDisable()
+	a.TunnelStop()
+	return a.TunnelStart(params.vk, params.srv, params.sec, params.n, params.listen,
+		params.captchaMode, params.deviceID, params.obfsMode, params.transport, enabled)
 }
 
 func (a *App) TunnelPause() {

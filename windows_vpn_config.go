@@ -79,7 +79,7 @@ func buildWindowsVPN(conf string, cfg Config, manager *RulesetManager, clientExe
 	adapter := vpnObject{
 		"type": "tun", "tag": "win-tun", "interface_name": windowsVPNAdapterName, "mtu": wg.mtu,
 		"address":    []string{"172.31.255.1/30", "fdc4:7d54:23a9::1/126"},
-		"auto_route": true, "strict_route": true, "stack": "gvisor",
+		"auto_route": true, "strict_route": true, "stack": "mixed",
 	}
 	if len(relayIPs) > 0 {
 		var exclude []string
