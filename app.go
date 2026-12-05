@@ -1662,6 +1662,11 @@ func (a *App) requestDeadRestartLocked(reason string) bool {
 	return true
 }
 
+func (a *App) handleCritical(msg string) {
+	a.log(msg, "error")
+	a.TunnelStop()
+}
+
 // ── Watchdog ──────────────────────────────────────────────────────────────────
 
 func (a *App) watchdog(stop chan struct{}) {
