@@ -27,7 +27,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.3.3"
+const AppVersion = "0.3.4"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1117,6 +1117,10 @@ func (a *App) TunnelStart(
 	if a.tunnelRunning {
 		return "already running"
 	}
+	accountMode := captchaMode == "account"
+	if accountMode && !vkAccountSupported {
+		return "Вход в аккаунт VK доступен в Windows"
+	}
 	if _, err := os.Stat(a.clientExe); err != nil {
 		return "wdtt-client.exe не найден"
 	}
@@ -1138,6 +1142,10 @@ func (a *App) TunnelStart(
 	a.totalWorkers = totalN
 	a.activeWorkers = 0
 
+	engineCaptchaMode := captchaMode
+	if accountMode {
+		engineCaptchaMode = "auto"
+	}
 	args := []string{
 		"-peer", srv,
 		"-vk", vk,
@@ -1145,7 +1153,10 @@ func (a *App) TunnelStart(
 		"-n", n,
 		"-listen", listen,
 		"-device-id", deviceID,
-		"-captcha-mode", captchaMode,
+		"-captcha-mode", engineCaptchaMode,
+	}
+	if accountMode {
+		args = append(args, "-vk-auth", "account")
 	}
 	if obfsMode != "" && obfsMode != "audio" {
 		args = append(args, "-obfs", obfsMode)
@@ -1199,7 +1210,7 @@ func (a *App) TunnelStart(
 	safeArgs := make([]string, len(args))
 	copy(safeArgs, args)
 	for i, a2 := range safeArgs {
-		if a2 == "-password" && i+1 < len(safeArgs) {
+		if (a2 == "-password" || a2 == "-vk") && i+1 < len(safeArgs) {
 			safeArgs[i+1] = "***"
 		}
 	}
@@ -1215,8 +1226,26 @@ func (a *App) TunnelStart(
 	a.finalizeDone = make(chan struct{})
 	var streamsWG sync.WaitGroup
 	streamsWG.Add(2)
-	go func() { defer streamsWG.Done(); a.readStream(stderr, startTs) }() // логи go_client
-	go func() { defer streamsWG.Done(); a.readStream(stdout, startTs) }() // WireGuard конфиг
+	var handleVKRequest func(string)
+	accountCtx, cancelAccount := context.WithCancel(context.Background())
+	if accountMode {
+		session := newVKAccountSession(a.baseDir, deviceID)
+		handleVKRequest = func(link string) {
+			go session.respond(accountCtx, link, func(line string) {
+				a.tunnelMu.Lock()
+				defer a.tunnelMu.Unlock()
+				if a.tunnelProc == cmd && a.tunnelStdin != nil && accountCtx.Err() == nil {
+					fmt.Fprintln(a.tunnelStdin, line)
+				}
+			}, func(message string) { a.log("VK: "+message, "warn") })
+		}
+	}
+	go func() { defer streamsWG.Done(); a.readStream(stderr, startTs, nil) }()
+	go func() {
+		defer streamsWG.Done()
+		defer cancelAccount()
+		a.readStream(stdout, startTs, handleVKRequest)
+	}()
 	go func() {
 		streamsWG.Wait()
 		cmd.Wait()
@@ -1226,7 +1255,7 @@ func (a *App) TunnelStart(
 	return ""
 }
 
-func (a *App) readStream(r io.Reader, startTs time.Time) {
+func (a *App) readStream(r io.Reader, startTs time.Time, handleVKRequest func(string)) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			a.log(fmt.Sprintf("   [паника в readStream] %v", rec), "error")
@@ -1246,6 +1275,13 @@ func (a *App) readStream(r io.Reader, startTs time.Time) {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line == "" {
+			continue
+		}
+
+		if link, ok := strings.CutPrefix(line, "VK_AUTH_REQUIRED|"); ok {
+			if handleVKRequest != nil {
+				handleVKRequest(link)
+			}
 			continue
 		}
 

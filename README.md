@@ -175,6 +175,17 @@ wdtt-windows/
 | `github.com/jchv/go-webview2` | Нативное окно WebView2 для капчи VK (Windows) |
 | `github.com/progrium/darwinkit` | Нативное окно WKWebView для капчи VK (macOS) |
 
+## Вход через аккаунт VK в Windows
+
+1. Откройте WinDTT на Windows 10/11 x64 с Microsoft Edge WebView2 Runtime.
+2. Укажите ссылку на действующий звонок VK и параметры VPS в профиле.
+3. Выберите «Вход в VK → Аккаунт VK (Windows)» и нажмите «Подключить».
+4. При необходимости войдите на странице VK в отдельном окне. При истечении сессии переподключитесь и войдите повторно.
+
+WebView2 сохраняет cookies в отдельном локальном профиле `webview2_vk_account`. Токен VK и данные TURN остаются в памяти процессов. Чтобы сбросить сохранённую сессию, выйдите из WinDTT и удалите папку `webview2_vk_account` из каталога данных приложения.
+
+Вход в звонок адаптирован из [qWDTT v1.4.6](https://github.com/SpaceNeuroX/proxy-turn-vk-android/tree/v1.4.6) под GPL-3.0. Предварительные релизы Windows публикуются после успешной сборки тега `v<версия>-preview.<номер>`.
+
 ## Лицензия
 
 GPL-3.0
