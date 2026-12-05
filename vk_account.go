@@ -18,7 +18,10 @@ import (
 const vkCallTokenURL = "https://api.vk.ru/method/messages.getCallToken?v=5.275"
 const vkOKKey = "CGMMEJLGDIHBABABA"
 
-var errVKSessionExpired = errors.New("сессия VK истекла")
+var (
+	errVKSessionExpired = errors.New("сессия VK истекла")
+	errVKLoginRequired  = errors.New("вход в аккаунт VK не завершён")
+)
 
 type vkTurnCredentials struct {
 	User string   `json:"u"`
@@ -32,13 +35,14 @@ type vkWebToken struct {
 }
 
 type vkAccountSession struct {
-	mu       sync.Mutex
-	client   *http.Client
-	getToken func(context.Context) (vkWebToken, error)
-	token    vkWebToken
-	expires  time.Time
-	failed   bool
-	deviceID string
+	mu          sync.Mutex
+	client      *http.Client
+	getToken    func(context.Context) (vkWebToken, error)
+	token       vkWebToken
+	expires     time.Time
+	loginFailed bool
+	retryAfter  map[string]time.Time
+	deviceID    string
 }
 
 func (s *vkAccountSession) credentials(ctx context.Context, link string) (vkTurnCredentials, error) {
@@ -46,7 +50,7 @@ func (s *vkAccountSession) credentials(ctx context.Context, link string) (vkTurn
 		if s.token.value == "" || time.Now().After(s.expires) {
 			token, err := s.getToken(ctx)
 			if err != nil {
-				return vkTurnCredentials{}, err
+				return vkTurnCredentials{}, fmt.Errorf("%w: %s", errVKLoginRequired, err)
 			}
 			s.token, s.expires = token, time.Now().Add(25*time.Minute)
 		}
@@ -192,7 +196,7 @@ func (s *vkAccountSession) respond(ctx context.Context, link string, send func(s
 	if ctx.Err() != nil {
 		return
 	}
-	if s.failed || link == "" || strings.ContainsAny(link, "|\r\n") {
+	if s.loginFailed || link == "" || strings.ContainsAny(link, "|\r\n") || time.Now().Before(s.retryAfter[link]) {
 		send("TURN_CREDS|error:account")
 		return
 	}
@@ -203,10 +207,19 @@ func (s *vkAccountSession) respond(ctx context.Context, link string, send func(s
 		return
 	}
 	if err != nil {
-		s.failed = true
-		notify(err.Error() + ". Переподключитесь для повторного входа.")
+		if errors.Is(err, errVKLoginRequired) || errors.Is(err, errVKSessionExpired) {
+			s.loginFailed = true
+			notify(err.Error() + ". Переподключитесь для повторного входа.")
+		} else {
+			if s.retryAfter == nil {
+				s.retryAfter = make(map[string]time.Time)
+			}
+			s.retryAfter[link] = time.Now().Add(20 * time.Second)
+			notify(err.Error())
+		}
 		send("TURN_CREDS|error:account")
 		return
 	}
+	delete(s.retryAfter, link)
 	send(vkTurnResponse(link, creds))
 }

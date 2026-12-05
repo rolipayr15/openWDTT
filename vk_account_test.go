@@ -89,3 +89,31 @@ func TestVKAccountCancelledLoginDoesNotPromptAgain(t *testing.T) {
 		t.Errorf("prompts=%d warnings=%d, want one each", windows, warnings)
 	}
 }
+
+func TestVKAccountAPIFailureKeepsOtherLinksAvailable(t *testing.T) {
+	var tokenRequests, callRequests int
+	session := vkAccountSession{
+		getToken: func(context.Context) (vkWebToken, error) {
+			tokenRequests++
+			return vkWebToken{"fixture", "fixture-agent"}, nil
+		},
+		client: &http.Client{Transport: vkTestTransport(func(r *http.Request) (*http.Response, error) {
+			callRequests++
+			return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("sensitive raw response"))}, nil
+		})},
+	}
+	for _, link := range []string{"link-a", "link-a", "link-b"} {
+		session.respond(context.Background(), link, func(line string) {
+			if line != "TURN_CREDS|error:account" {
+				t.Errorf("unexpected response: %q", line)
+			}
+		}, func(message string) {
+			if !strings.HasSuffix(message, "HTTP 503") {
+				t.Errorf("unexpected warning: %q", message)
+			}
+		})
+	}
+	if tokenRequests != 1 || callRequests != 2 {
+		t.Errorf("token=%d calls=%d, want one token and two calls", tokenRequests, callRequests)
+	}
+}
