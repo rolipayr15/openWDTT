@@ -26,11 +26,16 @@ type vkTurnCredentials struct {
 	URLs []string `json:"urls"`
 }
 
+type vkWebToken struct {
+	value     string
+	userAgent string
+}
+
 type vkAccountSession struct {
 	mu       sync.Mutex
 	client   *http.Client
-	getToken func(context.Context) (string, error)
-	token    string
+	getToken func(context.Context) (vkWebToken, error)
+	token    vkWebToken
 	expires  time.Time
 	failed   bool
 	deviceID string
@@ -38,7 +43,7 @@ type vkAccountSession struct {
 
 func (s *vkAccountSession) credentials(ctx context.Context, link string) (vkTurnCredentials, error) {
 	for attempt := 0; attempt < 2; attempt++ {
-		if s.token == "" || time.Now().After(s.expires) {
+		if s.token.value == "" || time.Now().After(s.expires) {
 			token, err := s.getToken(ctx)
 			if err != nil {
 				return vkTurnCredentials{}, err
@@ -49,7 +54,7 @@ func (s *vkAccountSession) credentials(ctx context.Context, link string) (vkTurn
 		if !errors.Is(err, errVKSessionExpired) {
 			return creds, err
 		}
-		s.token = ""
+		s.token = vkWebToken{}
 	}
 	return vkTurnCredentials{}, errVKSessionExpired
 }
@@ -66,7 +71,7 @@ func vkOKEndpoint(base string) string {
 }
 
 // Account call flow adapted from qWDTT v1.4.6 (VkApiJoin.kt), GPL-3.0.
-func joinVKCall(ctx context.Context, client *http.Client, link, deviceID, token string) (vkTurnCredentials, error) {
+func joinVKCall(ctx context.Context, client *http.Client, link, deviceID string, token vkWebToken) (vkTurnCredentials, error) {
 	var creds vkTurnCredentials
 	var call struct {
 		Error struct {
@@ -77,7 +82,7 @@ func joinVKCall(ctx context.Context, client *http.Client, link, deviceID, token 
 			Base  string `json:"api_base_url"`
 		} `json:"response"`
 	}
-	if err := postVKForm(ctx, client, vkCallTokenURL, url.Values{"access_token": {token}}, &call); err != nil {
+	if err := postVKForm(ctx, client, vkCallTokenURL, token.userAgent, url.Values{"access_token": {token.value}}, &call); err != nil {
 		return creds, fmt.Errorf("токен звонка VK: %w", err)
 	}
 	if call.Error.Code == 5 {
@@ -100,7 +105,7 @@ func joinVKCall(ctx context.Context, client *http.Client, link, deviceID, token 
 	var login struct {
 		Session string `json:"session_key"`
 	}
-	if err := postVKForm(ctx, client, endpoint, url.Values{
+	if err := postVKForm(ctx, client, endpoint, token.userAgent, url.Values{
 		"method": {"auth.anonymLogin"}, "format": {"JSON"},
 		"application_key": {vkOKKey}, "session_data": {string(sessionData)},
 	}, &login); err != nil {
@@ -119,7 +124,7 @@ func joinVKCall(ctx context.Context, client *http.Client, link, deviceID, token 
 			URL        string   `json:"url"`
 		} `json:"turn_server"`
 	}
-	if err := postVKForm(ctx, client, endpoint, url.Values{
+	if err := postVKForm(ctx, client, endpoint, token.userAgent, url.Values{
 		"method": {"vchat.joinConversationByLink"}, "format": {"JSON"},
 		"application_key": {vkOKKey}, "session_key": {login.Session},
 		"joinLink": {link}, "isVideo": {"false"}, "protocolVersion": {"5"}, "capabilities": {"2F7F"},
@@ -141,11 +146,12 @@ func joinVKCall(ctx context.Context, client *http.Client, link, deviceID, token 
 	return creds, nil
 }
 
-func postVKForm(ctx context.Context, client *http.Client, endpoint string, form url.Values, result any) error {
+func postVKForm(ctx context.Context, client *http.Client, endpoint, userAgent string, form url.Values, result any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return errors.New("не удалось создать запрос")
 	}
+	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "https://vk.ru")
 	req.Header.Set("Referer", "https://vk.ru/")
@@ -168,15 +174,13 @@ func vkTurnResponse(link string, creds vkTurnCredentials) string {
 	return "TURN_CREDS|" + link + "|" + base64.StdEncoding.EncodeToString(payload)
 }
 
-func newVKAccountSession(baseDir, deviceID string) *vkAccountSession {
+func newVKAccountSession(deviceID string) *vkAccountSession {
 	return &vkAccountSession{
 		client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
 		deviceID: deviceID,
-		getToken: func(ctx context.Context) (string, error) {
-			return openVKAccountWebView(ctx, baseDir)
-		},
+		getToken: openVKAccountWebView,
 	}
 }
 

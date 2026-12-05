@@ -17,11 +17,14 @@ func TestVKAccountRefreshAndJoin(t *testing.T) {
 	var tokenRequests, callRequests, joinRequests int
 	session := vkAccountSession{
 		deviceID: "test-installation",
-		getToken: func(context.Context) (string, error) {
+		getToken: func(context.Context) (vkWebToken, error) {
 			tokenRequests++
-			return fmt.Sprintf("fixture-%d", tokenRequests), nil
+			return vkWebToken{fmt.Sprintf("fixture-%d", tokenRequests), "fixture-agent"}, nil
 		},
 		client: &http.Client{Transport: vkTestTransport(func(r *http.Request) (*http.Response, error) {
+			if r.UserAgent() != "fixture-agent" {
+				t.Fatal("VK requests must use the WebView user agent")
+			}
 			if err := r.ParseForm(); err != nil {
 				t.Fatal(err)
 			}
@@ -71,9 +74,9 @@ func TestVKAccountRejectsUntrustedOKHost(t *testing.T) {
 
 func TestVKAccountCancelledLoginDoesNotPromptAgain(t *testing.T) {
 	var windows, warnings int
-	session := vkAccountSession{getToken: func(context.Context) (string, error) {
+	session := vkAccountSession{getToken: func(context.Context) (vkWebToken, error) {
 		windows++
-		return "", fmt.Errorf("login cancelled")
+		return vkWebToken{}, fmt.Errorf("login cancelled")
 	}}
 	for i := 0; i < 2; i++ {
 		session.respond(context.Background(), "fixture", func(line string) {

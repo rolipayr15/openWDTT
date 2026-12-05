@@ -9,6 +9,6 @@ import (
 
 const vkAccountSupported = false
 
-func openVKAccountWebView(context.Context, string) (string, error) {
-	return "", errors.New("вход в аккаунт VK доступен в Windows")
+func openVKAccountWebView(context.Context) (vkWebToken, error) {
+	return vkWebToken{}, errors.New("вход в аккаунт VK доступен в Windows")
 }

@@ -1229,7 +1229,7 @@ func (a *App) TunnelStart(
 	var handleVKRequest func(string)
 	accountCtx, cancelAccount := context.WithCancel(context.Background())
 	if accountMode {
-		session := newVKAccountSession(a.baseDir, deviceID)
+		session := newVKAccountSession(deviceID)
 		handleVKRequest = func(link string) {
 			go session.respond(accountCtx, link, func(line string) {
 				a.tunnelMu.Lock()
