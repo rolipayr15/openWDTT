@@ -1073,11 +1073,6 @@ func (a *App) classifyLine(line string) (label, level string) {
 	case strings.Contains(ll, "сессия") || strings.Contains(ll, "session") ||
 		strings.Contains(ll, "udp") || strings.Contains(ll, "tcp"):
 		return "Подключение", "info"
-	case strings.Contains(line, "═══") || strings.Contains(ll, "слушаю") ||
-		strings.Contains(ll, "listen"):
-		return "Туннель активен", "success"
-	case strings.Contains(ll, "готов к работе") || strings.Contains(ll, "ready"):
-		return "Туннель активен", "success"
 	case strings.Contains(ll, "пауза") || strings.Contains(ll, "pause"):
 		return "Пауза", "warn"
 	case strings.Contains(ll, "возобновл") || strings.Contains(ll, "resum"):
