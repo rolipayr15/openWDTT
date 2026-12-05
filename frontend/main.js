@@ -177,6 +177,15 @@ window.addEventListener('load', async () => {
     }
   } catch (e) { console.error('GpuSupported:', e); }
 
+  try {
+    if (await window.go.main.App.WindowsVPNSupported()) {
+      document.getElementById('full-vpn-row').style.display = '';
+      const mode = document.getElementById('full-vpn');
+      mode.checked = localStorage.getItem('windtt-full-vpn') === 'true';
+      mode.addEventListener('change', () => localStorage.setItem('windtt-full-vpn', String(mode.checked)));
+    }
+  } catch (e) { console.error('WindowsVPNSupported:', e); }
+
   // Загружаем конфиг и заполняем поля
   try {
     const cfg = await window.go.main.App.GetConfig();
@@ -747,7 +756,11 @@ async function connect() {
     const deviceID = cfg.device_id || '';
 
     log('Подключение → ' + srv, 'info');
-    const err = await window.go.main.App.TunnelStart(hash, srv, sec, n, lst, cm, deviceID, om, getVal('tunnel-transport') || 'auto');
+    const fullVPN = document.getElementById('full-vpn').checked;
+    if (fullVPN && document.getElementById('px-sysproxy').checked) {
+      await window.go.main.App.SystemProxyDisable();
+    }
+    const err = await window.go.main.App.TunnelStart(hash, srv, sec, n, lst, cm, deviceID, om, getVal('tunnel-transport') || 'auto', fullVPN);
     if (err) {
       log('Ошибка: ' + err, 'error');
       showToast('Не удалось подключиться: ' + err);
@@ -819,6 +832,7 @@ async function sendCaptcha() {
 // ── События туннеля ─────────────────────────────────────────────────────────────
 
 function onTunnelStatus(s) {
+  document.getElementById('full-vpn').disabled = !!s.running;
   state.tunnelRunning = s.running;
   state.tunnelPaused  = s.paused;
   updateTunnelUI();
@@ -1110,7 +1124,7 @@ let routingDraft = [];
 // types: geosite/geoip (из ruleset:...), domain, domain-suffix, keyword, regex, cidr, ip.
 function splitRule(rule) {
   const s = rule || '';
-  const m = /^(ruleset:|domain-suffix:|domain:|keyword:|regex:|cidr:|ip:)/i.exec(s);
+  const m = /^(ruleset:|domain-suffix:|domain:|keyword:|regex:|cidr:|ip:|process:)/i.exec(s);
   if (!m) return {type: s, value: ''};
   const prefix = m[1].toLowerCase();
   if (prefix === 'ruleset:') {
@@ -1218,7 +1232,7 @@ function addRoutingRule() {
   let rule = (inp.value || '').trim();
   if (!rule) { showToast('Введите правило!'); return; }
   // Нормализуем правило: если нет известного префикса, добавляем "ruleset:"
-  if (!/^(ruleset:|domain-suffix:|domain:|keyword:|regex:|cidr:|ip:)/i.test(rule)) {
+  if (!/^(ruleset:|domain-suffix:|domain:|keyword:|regex:|cidr:|ip:|process:)/i.test(rule)) {
     rule = 'ruleset:' + rule;
   }
   routingDraft.push({ rule, policy: 'proxy', enable: true });
@@ -1272,6 +1286,7 @@ const INLINE_RULE_EXAMPLES = [
   'keyword:example',
   'regex:\\.example\\.com$',
   'cidr:10.0.0.0/8',
+  'process:example.exe',
   'ip:1.2.3.4',
 ];
 

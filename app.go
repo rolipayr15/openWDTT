@@ -12,11 +12,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.3.5"
+const AppVersion = "0.4.0"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -103,10 +105,14 @@ type WorkerStats struct {
 // tunnelParams хранит параметры запуска туннеля для автоперезапуска
 type tunnelParams struct {
 	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport string
+	fullVPN                                                             bool
 }
 
 type App struct {
-	ctx context.Context
+	vpnMu       sync.Mutex
+	windowsVPN  *windowsVPNProcess
+	vpnStopping *exec.Cmd // guarded by tunnelMu
+	ctx         context.Context
 
 	// Пути
 	baseDir           string
@@ -1121,7 +1127,7 @@ func resolveTunnelTransport(peer, transport string) (string, bool) {
 }
 
 func (a *App) TunnelStart(
-	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport string,
+	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport string, fullVPN bool,
 ) string {
 	mode, ok := resolveTunnelTransport(srv, transport)
 	if !ok {
@@ -1132,6 +1138,20 @@ func (a *App) TunnelStart(
 
 	if a.tunnelRunning {
 		return "already running"
+	}
+	if fullVPN {
+		if !a.WindowsVPNSupported() {
+			return "Системный VPN доступен в Windows"
+		}
+		if _, err := os.Stat(a.vpnExecutable()); err != nil {
+			return "WinDTT-VPN.exe не найден. Распакуйте оба EXE из ZIP релиза в одну папку."
+		}
+		if !vpnHasAdministrator() {
+			return "Для системного VPN запустите WinDTT от имени администратора."
+		}
+		if a.sysProxyOn.Load() {
+			return "Отключите системный прокси перед запуском системного VPN."
+		}
 	}
 	accountMode := captchaMode == "account"
 	if accountMode && !vkAccountSupported {
@@ -1209,7 +1229,8 @@ func (a *App) TunnelStart(
 	a.pingStop = make(chan struct{})
 	go a.pingLoop(a.pingStop)
 	// Сохраняем параметры для автоперезапуска
-	a.lastTunnelParams = &tunnelParams{vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport}
+	a.vpnStopping = nil
+	a.lastTunnelParams = &tunnelParams{vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport, fullVPN}
 	a.procStartedAt = time.Now().UnixMilli()
 	a.lastActiveAt = 0
 	a.floodCount = 0
@@ -1259,11 +1280,11 @@ func (a *App) TunnelStart(
 			}, func(message string) { a.log("VK: "+message, "warn") })
 		}
 	}
-	go func() { defer streamsWG.Done(); a.readStream(stderr, startTs, nil) }()
+	go func() { defer streamsWG.Done(); a.readStream(stderr, startTs, cmd, fullVPN, nil) }()
 	go func() {
 		defer streamsWG.Done()
 		defer cancelAccount()
-		a.readStream(stdout, startTs, handleVKRequest)
+		a.readStream(stdout, startTs, cmd, fullVPN, handleVKRequest)
 	}()
 	go func() {
 		streamsWG.Wait()
@@ -1274,7 +1295,7 @@ func (a *App) TunnelStart(
 	return ""
 }
 
-func (a *App) readStream(r io.Reader, startTs time.Time, handleVKRequest func(string)) {
+func (a *App) readStream(r io.Reader, startTs time.Time, owner *exec.Cmd, fullVPN bool, handleVKRequest func(string)) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			a.log(fmt.Sprintf("   [паника в readStream] %v", rec), "error")
@@ -1289,6 +1310,7 @@ func (a *App) readStream(r io.Reader, startTs time.Time, handleVKRequest func(st
 	// и отдаём одной записью, чтобы сообщения из параллельного потока (stderr)
 	// не вклинивались внутрь конфига в общем логе.
 	var wgBoxBuf []string
+	var relayIPs []netip.Addr
 	inWgBox := false
 
 	for scanner.Scan() {
@@ -1305,11 +1327,19 @@ func (a *App) readStream(r io.Reader, startTs time.Time, handleVKRequest func(st
 		}
 
 		ll := strings.ToLower(line)
+		if fullVPN && len(relayIPs) < 16 {
+			if addr, ok := relayAddressFromLog(line); ok && !slices.Contains(relayIPs, addr) {
+				relayIPs = append(relayIPs, addr)
+			}
+		}
 
 		// Блок WireGuard конфига — копим строки рамки, сбрасываем по нижней.
 		// Рамка ╔…║…╚ украшательская; убираем её: логируем чистые строки конфига.
 		if inWgBox || strings.Contains(line, "WireGuard Конфиг") {
 			clean := strings.Trim(line, " ║╔╚═")
+			if strings.HasPrefix(strings.ToLower(clean), "privatekey") {
+				clean = "PrivateKey = ***"
+			}
 			if clean != "" {
 				wgBoxBuf = append(wgBoxBuf, clean)
 			}
@@ -1449,6 +1479,15 @@ func (a *App) readStream(r io.Reader, startTs time.Time, handleVKRequest func(st
 				if data, err := os.ReadFile(confPath); err == nil {
 					conf := strings.TrimSpace(string(data))
 					runtime.EventsEmit(a.ctx, "tunnel:wgconfig", conf)
+					if fullVPN {
+						if err := a.startWindowsVPN(owner, conf, relayIPs); err != nil {
+							a.log("Системный VPN: "+err.Error(), "error")
+							_ = owner.Process.Kill()
+						} else {
+							a.log("Системный VPN Windows включён.", "success")
+						}
+						continue
+					}
 					// Поднимаем WireGuard userspace для прокси
 					go func() {
 						if err := StartWGTunnel(conf, ParseDNSOverride(a.getCfg().DNS)); err != nil {
@@ -1477,6 +1516,7 @@ func (a *App) readStream(r io.Reader, startTs time.Time, handleVKRequest func(st
 // restartTunnel: если пока читались завершающиеся пайпы старого процесса
 // watchdog уже запустил новый, эта финализация не должна затирать его состояние.
 func (a *App) finalizeTunnel(proc *exec.Cmd, startTs time.Time) {
+	a.stopWindowsVPN(proc)
 	defer func() {
 		a.tunnelMu.Lock()
 		if a.finalizeDone != nil {
@@ -1788,7 +1828,7 @@ func (a *App) restartTunnel() {
 
 	// Перезапускаем с теми же параметрами
 	if err := a.TunnelStart(params.vk, params.srv, params.sec, params.n,
-		params.listen, params.captchaMode, params.deviceID, params.obfsMode, params.transport); err != "" {
+		params.listen, params.captchaMode, params.deviceID, params.obfsMode, params.transport, params.fullVPN); err != "" {
 		a.log("✗ Ошибка перезапуска: "+err, "error")
 	}
 }
@@ -1859,7 +1899,9 @@ func (a *App) TunnelStop() {
 	a.tunnelMu.Lock()
 	proc := a.tunnelProc
 	done := a.finalizeDone
+	a.vpnStopping = proc
 	a.tunnelMu.Unlock()
+	a.stopWindowsVPN(proc)
 
 	if proc != nil {
 		timer := time.NewTimer(3 * time.Second)

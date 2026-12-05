@@ -173,8 +173,20 @@ jobs:
         working-directory: go_client
         run: go test ./...
 
-      - name: Test WinDTT
-        run: go test ./...
+      - name: Build Windows VPN engine
+        working-directory: systemvpn
+        env:
+          CGO_ENABLED: "0"
+          GOARCH: amd64
+        run: |
+          New-Item -ItemType Directory -Force -Path ../build/bin | Out-Null
+          go build -mod=readonly -tags with_gvisor -trimpath -ldflags="-s -w" -o ../build/bin/WinDTT-VPN.exe .
+
+      - name: Test WinDTT and VPN configuration
+        shell: pwsh
+        run: |
+          $env:WDTT_VPN_TEST_HELPER = (Resolve-Path build/bin/WinDTT-VPN.exe).Path
+          go test ./...
 
       - name: Set app version in wails.json
         shell: bash
@@ -216,12 +228,17 @@ jobs:
             exit 1
           }
 
-      # Один файл — wdtt-client.exe вшит внутрь через go:embed
+      - name: Package Windows VPN
+        shell: pwsh
+        run: |
+          $version = "${{ needs.check-version.outputs.version }}"
+          Compress-Archive -Path "build/bin/WinDTT-v$version.exe", "build/bin/WinDTT-VPN.exe", "LICENSE" -DestinationPath "build/bin/WinDTT-v$version-windows-x64.zip"
+
       - name: Upload
         uses: actions/upload-artifact@v5
         with:
           name: WinDTT-v${{ needs.check-version.outputs.version }}-windows
-          path: build/bin/WinDTT-v${{ needs.check-version.outputs.version }}.exe
+          path: build/bin/WinDTT-v${{ needs.check-version.outputs.version }}-windows-x64.zip
           retention-days: 7
 
   build-macos:
@@ -356,7 +373,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download verified Windows executable
+      - name: Download verified Windows package
         uses: actions/download-artifact@v5
         with:
           name: WinDTT-v${{ needs.check-version.outputs.version }}-windows
@@ -368,8 +385,8 @@ jobs:
         run: |
           [[ "$GITHUB_REF_NAME" == "v$VERSION-preview."* ]]
           cd release
-          sha256sum "WinDTT-v$VERSION.exe" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" "WinDTT-v$VERSION.exe" SHA256SUMS.txt \
+          sha256sum "WinDTT-v$VERSION-windows-x64.zip" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" "WinDTT-v$VERSION-windows-x64.zip" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "WinDTT $GITHUB_REF_NAME (Windows x64)" \
-            --notes 'Запустите WinDTT на Windows 10/11 x64 с Microsoft Edge WebView2 Runtime. В профиле подключения выберите «Вход в VK → Аккаунт VK (Windows)», укажите действующую ссылку на звонок и параметры VPS. При необходимости войдите на странице VK в отдельном окне. Транспорт «Авто по порту» выбирает WireGuard Direct для 56002. Для нестандартного порта выберите транспорт из профиля Android. GitHub Actions проверил сборку и автоматические тесты. Вход с реальным аккаунтом VK и подключение к серверу требуют отдельной проверки.'
+            --notes 'Распакуйте оба EXE из ZIP в одну папку. Для режима «Системный VPN» запустите WinDTT от имени администратора, включите этот режим и подключитесь. Правила «напрямую» и «блокировать» задаются на вкладке «Маршрутизация». Windows CI проверил сборку и автоматические тесты. Подключение к реальному VPS и полный маршрут Windows требуют проверки на пользовательской машине.'

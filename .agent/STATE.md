@@ -1,11 +1,11 @@
 # State — the single source of "now". Rewritten IN FULL at every session END. Cap: 40 lines.
 <!-- History belongs in journal/. Contradicts git log/journal? Trust git, note the crash there. -->
 
-Session: 27
-Focus: WinDTT — Windows VK account mode and preliminary releases
-Active: Windows Direct transport selection and truthful startup status implemented.
-Next: confirm Direct connectivity against the reported VPS with the updated Windows release.
-Blocked: live VPS verification requires the user’s Windows profile.
+Session: 28
+Focus: WinDTT — Windows system VPN and routing exceptions
+Active: Windows system VPN implementation and release checks.
+Next: validate application and destination exclusions against the user's live Windows setup.
+Blocked: no access to the user's Windows machine or live profile.
 
 ## Watch-outs (≤5 — things the next session must know; prune ruthlessly)
 - DNS in the netstack: gvisor's resolver walks Config.DNS SEQUENTIALLY (5s each ×2 passes) — a dead

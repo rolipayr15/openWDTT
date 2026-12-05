@@ -82,6 +82,10 @@
         </div>
       </div>
       <div class="header-right">
+        <label id="full-vpn-row" class="sysproxy-pill" style="display:none">
+          <input id="full-vpn" type="checkbox">
+          <span class="sysproxy-label">Системный VPN</span>
+        </label>
         <label id="sysproxy-row" class="sysproxy-pill" title="Перенаправить системный трафик (HTTP/HTTPS) через туннель по правилам маршрутизации">
           <input id="px-sysproxy" type="checkbox" onchange="onSysProxyToggle()">
           <span class="sysproxy-label">Системный прокси</span>

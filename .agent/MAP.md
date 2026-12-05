@@ -13,6 +13,7 @@
   - vk_account*.go — Windows account login, VK call API, and TURN replies to the engine
   - tray_{common,windows,darwin,stub,icon}.go — system tray (platform variants + stub)
   - app_test.go, parse_test.go, ruleset_manager_test.go — unit tests
+systemvpn/ — Windows TUN helper based on sing-box; configuration and lifecycle in windows_vpn*.go
 frontend/ — vanilla HTML/CSS/JS UI (no framework, no bundler); entry: index.html
 go_client/ — tunnel engine, AUTO-SYNCED from upstream — DO NOT EDIT; entry: main.go
 server_src/ — Linux server (wdtt-server), AUTO-SYNCED — DO NOT EDIT; entry: main.go; Linux-only
