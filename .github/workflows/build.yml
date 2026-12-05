@@ -372,4 +372,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "WinDTT-v$VERSION.exe" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "WinDTT $GITHUB_REF_NAME (Windows x64)" \
-            --notes 'Запустите WinDTT на Windows 10/11 x64 с Microsoft Edge WebView2 Runtime. В профиле подключения выберите «Вход в VK → Аккаунт VK (Windows)», укажите действующую ссылку на звонок и параметры VPS. При необходимости войдите на странице VK в отдельном окне. GitHub Actions проверил сборку и автоматические тесты. Вход с реальным аккаунтом VK и подключение к серверу требуют отдельной проверки.'
+            --notes 'Запустите WinDTT на Windows 10/11 x64 с Microsoft Edge WebView2 Runtime. В профиле подключения выберите «Вход в VK → Аккаунт VK (Windows)», укажите действующую ссылку на звонок и параметры VPS. При необходимости войдите на странице VK в отдельном окне. Транспорт «Авто по порту» выбирает WireGuard Direct для 56002. Для нестандартного порта выберите транспорт из профиля Android. GitHub Actions проверил сборку и автоматические тесты. Вход с реальным аккаунтом VK и подключение к серверу требуют отдельной проверки.'

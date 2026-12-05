@@ -27,7 +27,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.3.4"
+const AppVersion = "0.3.5"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -42,6 +42,7 @@ type ConnProfile struct {
 	Listen      string `json:"listen"`
 	CaptchaMode string `json:"captcha_mode"`
 	ObfsMode    string `json:"obfs_mode"`
+	Transport   string `json:"transport,omitempty"`
 }
 
 type Config struct {
@@ -101,7 +102,7 @@ type WorkerStats struct {
 
 // tunnelParams хранит параметры запуска туннеля для автоперезапуска
 type tunnelParams struct {
-	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode string
+	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport string
 }
 
 type App struct {
@@ -1108,9 +1109,29 @@ func generateUUID() string {
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// Auto follows qWDTT's conventional Direct port for imported links.
+func resolveTunnelTransport(peer, transport string) (string, bool) {
+	switch transport {
+	case "dtls", "direct":
+		return transport, true
+	case "", "auto":
+		_, port, _ := net.SplitHostPort(peer)
+		if port == "56002" {
+			return "direct", true
+		}
+		return "dtls", true
+	default:
+		return "", false
+	}
+}
+
 func (a *App) TunnelStart(
-	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode string,
+	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport string,
 ) string {
+	mode, ok := resolveTunnelTransport(srv, transport)
+	if !ok {
+		return "Неизвестный транспорт туннеля"
+	}
 	a.tunnelMu.Lock()
 	defer a.tunnelMu.Unlock()
 
@@ -1158,6 +1179,9 @@ func (a *App) TunnelStart(
 	if accountMode {
 		args = append(args, "-vk-auth", "account")
 	}
+	if mode == "direct" {
+		args = append(args, "-notls")
+	}
 	if obfsMode != "" && obfsMode != "audio" {
 		args = append(args, "-obfs", obfsMode)
 	}
@@ -1190,7 +1214,7 @@ func (a *App) TunnelStart(
 	a.pingStop = make(chan struct{})
 	go a.pingLoop(a.pingStop)
 	// Сохраняем параметры для автоперезапуска
-	a.lastTunnelParams = &tunnelParams{vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode}
+	a.lastTunnelParams = &tunnelParams{vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport}
 	a.procStartedAt = time.Now().UnixMilli()
 	a.lastActiveAt = 0
 	a.floodCount = 0
@@ -1435,7 +1459,7 @@ func (a *App) readStream(r io.Reader, startTs time.Time, handleVKRequest func(st
 						if err := StartWGTunnel(conf, ParseDNSOverride(a.getCfg().DNS)); err != nil {
 							a.log("   [WG] Ошибка netstack: "+err.Error(), "warn")
 						} else {
-							a.log("   [WG] Userspace туннель активен — прокси работает через туннель.", "success")
+							a.log(fmt.Sprintf("   [WG] Туннель поднят за %.1fs — прокси подключён.", time.Since(startTs).Seconds()), "success")
 						}
 					}()
 				}
@@ -1446,14 +1470,6 @@ func (a *App) readStream(r io.Reader, startTs time.Time, handleVKRequest func(st
 		if label != "" && label != lastStage {
 			a.log("◆  "+label, level)
 			lastStage = label
-		}
-
-		// Финальный статус
-		if level == "success" && strings.Contains(line, "═══") {
-			total := time.Since(startTs).Seconds()
-			a.log("   "+line, "success")
-			a.log(fmt.Sprintf("   ✔  Подключено за %.1fs", total), "success")
-			continue
 		}
 
 		a.log("   "+line, level)
@@ -1574,8 +1590,8 @@ func (a *App) checkCircuitBreaker(line string) {
 		}
 	case strings.Contains(ll, "wrap") && strings.Contains(ll, "timeout"):
 		a.wrapTimeoutCount++
-		if a.wrapTimeoutCount >= 3 && a.lastActiveAt == 0 && time.Now().UnixMilli()-a.procStartedAt > 30_000 {
-			go a.handleCritical("⚠ Неверный пароль или несовместимый WRAP. Остановка.")
+		if a.wrapTimeoutCount == 3 && a.lastActiveAt == 0 {
+			a.log("⚠ Сервер не завершил DTLS. Проверьте соответствие порта и транспорта профилю Android.", "warn")
 		}
 	case strings.Contains(ll, "активных:"):
 		// Парсим активных воркеров для lastActiveAt
@@ -1644,11 +1660,6 @@ func (a *App) requestDeadRestartLocked(reason string) bool {
 	a.deadlineWorkers = nil
 	go a.ensureRestart(reason)
 	return true
-}
-
-func (a *App) handleCritical(msg string) {
-	a.log(msg, "error")
-	a.TunnelStop()
 }
 
 // ── Watchdog ──────────────────────────────────────────────────────────────────
@@ -1777,7 +1788,7 @@ func (a *App) restartTunnel() {
 
 	// Перезапускаем с теми же параметрами
 	if err := a.TunnelStart(params.vk, params.srv, params.sec, params.n,
-		params.listen, params.captchaMode, params.deviceID, params.obfsMode); err != "" {
+		params.listen, params.captchaMode, params.deviceID, params.obfsMode, params.transport); err != "" {
 		a.log("✗ Ошибка перезапуска: "+err, "error")
 	}
 }

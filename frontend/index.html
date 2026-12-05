@@ -190,6 +190,14 @@
               </select>
             </div>
             <div class="field-row">
+              <label for="tunnel-transport">Транспорт</label>
+              <select id="tunnel-transport" class="sel">
+                <option value="auto">Авто по порту</option>
+                <option value="dtls">WireGuard через DTLS</option>
+                <option value="direct">WireGuard Direct (без DTLS)</option>
+              </select>
+            </div>
+            <div class="field-row">
               <label>Маскировка <span class="flag">(-obfs)</span></label>
               <select id="obfs-mode" class="sel">
                 <option value="audio">audio (по умолчанию)</option>

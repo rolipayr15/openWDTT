@@ -394,6 +394,7 @@ function collectProfile() {
     listen:       getVal('listen') || DEFAULTS.listen,
     captcha_mode: setSel('captcha-mode', DEFAULTS.captcha),
     obfs_mode:    setSel('obfs-mode', DEFAULTS.obfs),
+    transport:    setSel('tunnel-transport', 'auto') || 'auto',
   };
 }
 
@@ -413,6 +414,7 @@ function applyProfile(p) {
   };
   setOpt('captcha-mode', p.captcha_mode);
   setOpt('obfs-mode', p.obfs_mode);
+  setOpt('tunnel-transport', p.transport || 'auto');
 }
 
 // Сбрасывает поля подключения к пустым значениям.
@@ -421,6 +423,7 @@ function clearForm() {
   const direct = (id) => { const el = document.getElementById(id); if (el) el.value = ''; };
   direct('srv'); direct('sec'); direct('n-workers'); direct('listen');
   direct('captcha-mode'); direct('obfs-mode');
+  document.getElementById('tunnel-transport').value = 'auto';
 }
 
 // Снимок текущей формы в виде «профиля» (без имени) для dirty-проверки.
@@ -433,7 +436,8 @@ function formSnapshot() {
 function profilesEqual(a, b) {
   if (!a || !b) return false;
   return ['vk','srv','sec','n','listen','captcha_mode','obfs_mode']
-    .every(k => (a[k] || '') === (b[k] || ''));
+    .every(k => (a[k] || '') === (b[k] || '')) &&
+    (a.transport || 'auto') === (b.transport || 'auto');
 }
 
 // Есть ли несохранённые изменения относительно загруженного профиля?
@@ -743,7 +747,7 @@ async function connect() {
     const deviceID = cfg.device_id || '';
 
     log('Подключение → ' + srv, 'info');
-    const err = await window.go.main.App.TunnelStart(hash, srv, sec, n, lst, cm, deviceID, om);
+    const err = await window.go.main.App.TunnelStart(hash, srv, sec, n, lst, cm, deviceID, om, getVal('tunnel-transport') || 'auto');
     if (err) {
       log('Ошибка: ' + err, 'error');
       showToast('Не удалось подключиться: ' + err);
