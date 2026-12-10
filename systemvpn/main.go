@@ -25,7 +25,11 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	runMode := run
+	if len(os.Args) > 1 && os.Args[1] == "raw" {
+		runMode = runRaw
+	}
+	if err := runMode(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -184,9 +184,11 @@ window.addEventListener('load', async () => {
     if (await window.go.main.App.WindowsVPNSupported()) {
       document.getElementById('full-vpn-row').style.display = '';
       const mode = document.getElementById('full-vpn');
+      const linux = await window.go.main.App.VPNEnabledByDefault();
+      document.querySelector('#tunnel-transport option[value="raw"]').hidden = !linux;
       const savedMode = localStorage.getItem('windtt-full-vpn');
       mode.checked = savedMode === null
-        ? await window.go.main.App.VPNEnabledByDefault()
+        ? linux
         : savedMode === 'true';
       mode.addEventListener('change', async () => {
         const requested = mode.checked;

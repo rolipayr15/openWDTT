@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.5.2"
+const AppVersion = "0.5.4"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1121,7 +1121,7 @@ func generateUUID() string {
 // Auto follows qWDTT's conventional Direct port for imported links.
 func resolveTunnelTransport(peer, transport string) (string, bool) {
 	switch transport {
-	case "dtls", "direct":
+	case "dtls", "direct", "raw":
 		return transport, true
 	case "", "auto":
 		_, port, _ := net.SplitHostPort(peer)
@@ -1146,6 +1146,9 @@ func (a *App) TunnelStart(
 
 	if a.tunnelRunning {
 		return "already running"
+	}
+	if mode == "raw" && (!fullVPN || !a.VPNEnabledByDefault()) {
+		return "RAW требует системного VPN на Linux."
 	}
 	if fullVPN {
 		if message := a.vpnPrerequisite(); message != "" {
@@ -1224,6 +1227,17 @@ func (a *App) TunnelStart(
 		args = append(args, "-obfs", obfsMode)
 	}
 
+	rawSocket := ""
+	if mode == "raw" {
+		rawSocket = filepath.Join(exeDir, fmt.Sprintf("raw-%d.sock", os.Getpid()))
+		if len(rawSocket) >= 104 {
+			return "Путь к сокету RAW слишком длинный."
+		}
+		if err := os.Remove(rawSocket); err != nil && !os.IsNotExist(err) {
+			return err.Error()
+		}
+		args = append(args, "-mode", "rawtun", "-notls", "-tun-fd-sock", rawSocket)
+	}
 	cmd := exec.Command(a.clientExe, args...)
 	cmd.Dir = exeDir
 	cmd.SysProcAttr = sysProcAttr()
@@ -1304,11 +1318,11 @@ func (a *App) TunnelStart(
 			}, func(message string) { a.log("VK: "+message, "warn") })
 		}
 	}
-	go func() { defer streamsWG.Done(); a.readStream(stderr, startTs, cmd, fullVPN, nil) }()
+	go func() { defer streamsWG.Done(); a.readStream(stderr, startTs, cmd, fullVPN, rawSocket, nil) }()
 	go func() {
 		defer streamsWG.Done()
 		defer cancelAccount()
-		a.readStream(stdout, startTs, cmd, fullVPN, handleVKRequest)
+		a.readStream(stdout, startTs, cmd, fullVPN, "", handleVKRequest)
 	}()
 	go func() {
 		streamsWG.Wait()
@@ -1319,7 +1333,7 @@ func (a *App) TunnelStart(
 	return ""
 }
 
-func (a *App) readStream(r io.Reader, startTs time.Time, owner *exec.Cmd, fullVPN bool, handleVKRequest func(string)) {
+func (a *App) readStream(r io.Reader, startTs time.Time, owner *exec.Cmd, fullVPN bool, rawSocket string, handleVKRequest func(string)) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			a.log(fmt.Sprintf("   [паника в readStream] %v", rec), "error")
@@ -1355,6 +1369,14 @@ func (a *App) readStream(r io.Reader, startTs time.Time, owner *exec.Cmd, fullVP
 			if addr, ok := relayAddressFromLog(line); ok && !slices.Contains(relayIPs, addr) {
 				relayIPs = append(relayIPs, addr)
 			}
+		}
+
+		if _, config, ok := strings.Cut(line, "[RAW desktop] "); ok && rawSocket != "" {
+			if err := a.startRawVPN(owner, config, rawSocket, relayIPs); err != nil {
+				a.log("Системный RAW VPN: "+err.Error(), "error")
+				_ = owner.Process.Kill()
+			}
+			continue
 		}
 
 		// Блок WireGuard конфига — копим строки рамки, сбрасываем по нижней.
@@ -1909,6 +1931,9 @@ func (a *App) SetWindowsVPNMode(enabled bool) string {
 	a.tunnelMu.Unlock()
 	if !running || params == nil || params.fullVPN == enabled {
 		return ""
+	}
+	if !enabled && params.transport == "raw" {
+		return "Для RAW требуется системный VPN. Сначала остановите соединение или выберите WireGuard."
 	}
 	a.SystemProxyDisable()
 	a.TunnelStop()

@@ -415,6 +415,7 @@ jobs:
       - name: Build Linux VPN engine
         run: |
           mkdir -p dist/linux
+          (cd systemvpn && CGO_ENABLED=0 go test -mod=readonly -tags with_gvisor ./...)
           (cd systemvpn && CGO_ENABLED=0 go build -mod=readonly -trimpath -tags with_gvisor -o ../dist/linux/WinDTT-VPN .)
       - name: Test Linux application and engine
         run: |

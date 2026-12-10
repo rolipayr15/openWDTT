@@ -462,6 +462,7 @@ func main() {
 				fmt.Printf("║ %-40s ║\n", fmt.Sprintf("DNS = %s", dnsCSV))
 				fmt.Printf("║ %-40s ║\n", fmt.Sprintf("MTU = %s", mtuStr))
 				fmt.Println("╚══════════════════════════════════════╝")
+				log.Printf("[RAW desktop] %s|%s|%s", ip, dnsCSV, mtuStr)
 
 				if *tunFdSock == "" {
 					log.Println("[RAW] Ошибка: -tun-fd-sock не указан")

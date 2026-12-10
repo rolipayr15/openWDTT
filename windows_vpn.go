@@ -59,18 +59,6 @@ func (a *App) vpnPrerequisite() string {
 }
 
 func (a *App) startWindowsVPN(owner *exec.Cmd, conf string, relayIPs []netip.Addr) error {
-	a.vpnMu.Lock()
-	defer a.vpnMu.Unlock()
-	a.tunnelMu.Lock()
-	current := a.tunnelProc == owner && a.tunnelRunning && a.vpnStopping != owner
-	a.tunnelMu.Unlock()
-	if !current {
-		return errors.New("подключение уже остановлено")
-	}
-	if a.windowsVPN != nil {
-		return errors.New("предыдущий сеанс VPN ещё работает")
-	}
-
 	// A single WireGuard peer identity must not be used by both engines.
 	StopWGTunnel()
 	cfg := a.getCfg()
@@ -87,7 +75,31 @@ func (a *App) startWindowsVPN(owner *exec.Cmd, conf string, relayIPs []netip.Add
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(a.vpnExecutable(), "probe")
+	return a.startVPNHelper(owner, "probe", options)
+}
+
+func (a *App) startRawVPN(owner *exec.Cmd, config, socket string, relays []netip.Addr) error {
+	if len(relays) == 0 {
+		return errors.New("не удалось определить физический адрес TURN")
+	}
+	StopWGTunnel()
+	return a.startVPNHelper(owner, "raw", vpnObject{"config": config, "socket": socket, "relays": relays})
+}
+
+func (a *App) startVPNHelper(owner *exec.Cmd, mode string, options vpnObject) error {
+	a.vpnMu.Lock()
+	defer a.vpnMu.Unlock()
+	a.tunnelMu.Lock()
+	current := a.tunnelProc == owner && a.tunnelRunning && a.vpnStopping != owner
+	a.tunnelMu.Unlock()
+	if !current {
+		return errors.New("подключение уже остановлено")
+	}
+	if a.windowsVPN != nil {
+		return errors.New("предыдущий сеанс VPN ещё работает")
+	}
+
+	cmd := exec.Command(a.vpnExecutable(), mode)
 	cmd.SysProcAttr = sysProcAttr()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
