@@ -7,45 +7,17 @@ permissions:
   contents: write
 jobs:
   packages:
-    if: github.event.head_commit.message == 'Attach verified v0.5.3 binaries'
+    if: github.event.head_commit.message == 'Refresh v0.5.3 checksums'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Verify both source runs passed on the same commit
+      - name: Refresh checksums for renamed packages
         run: |
-          for run in 48622272462 48622272477; do
-            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion + " " + .head_sha')
-            [[ "$result" == "success 81e283ac79113ecc393080c24af80394e0f7820d" ]]
-          done
-      - uses: actions/download-artifact@v5
-        with:
-          github-token: ${{ github.token }}
-          run-id: 48622272462
-          pattern: openWDTT-transport-*
-          merge-multiple: true
-          path: packages
-      - uses: actions/download-artifact@v5
-        with:
-          github-token: ${{ github.token }}
-          run-id: 48622272477
-          pattern: WinDTT-v0.5.2-*
-          merge-multiple: true
-          path: packages
-      - name: Check packages and attach them to the test tag
-        run: |
-          cd packages
-          desktop=(WinDTT-v0.5.2-windows-{x64,arm64}.zip WinDTT-v0.5.2-linux-{x64,arm64}.tar.gz)
-          transport=(linux-{386,amd64,arm,arm64,riscv64} windows-{386,amd64,arm64} darwin-{amd64,arm64} freebsd-{amd64,arm64} openbsd-amd64 netbsd-amd64 dragonfly-amd64)
-          files=("${desktop[@]}")
-          for target in "${transport[@]}"; do
-            files+=("openWDTT-transport-$target.tar.gz")
-          done
-          for asset in "${files[@]}"; do
-            test -s "$asset"
-          done
-          sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create v0.5.3 "${files[@]}" SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
-            --title "openWDTT v0.5.3 — сборки для тестирования" \
-            --notes '4 настольных клиента Windows и Linux x64/ARM64 и 15 отдельных архивов консольного транспорта. Бинарники собраны из 81e283a. Внутренний номер настольного клиента — 0.5.2. Матрица и инструкции приведены в README тега. Присылайте результаты тестов в Issues.'
+          set -o pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.5.3" \
+            --jq '.assets[] | select(.name != "SHA256SUMS.txt") | [.digest, .name] | @tsv' |
+            awk -F '\t' '$1 ~ /^sha256:/ {print substr($1, 8) "  " $2}' > SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 19
+          test "$(grep -c '  openWDTT-v0.5.3-' SHA256SUMS.txt)" -eq 4
+          gh release upload v0.5.3 --repo "$GITHUB_REPOSITORY" SHA256SUMS.txt --clobber
