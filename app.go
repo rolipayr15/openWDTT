@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.5.5"
+const AppVersion = "0.5.6"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1237,7 +1237,7 @@ func (a *App) TunnelStart(
 		if err := os.Remove(rawSocket); err != nil && !os.IsNotExist(err) {
 			return err.Error()
 		}
-		args = append(args, "-mode", "rawtun", "-notls", "-tun-fd-sock", rawSocket)
+		args = append(args, "-mode", "rawtun", "-tun-fd-sock", rawSocket)
 		if mode == "raw-tcp" {
 			args = append(args, "-turn-transport", "tcp")
 		}

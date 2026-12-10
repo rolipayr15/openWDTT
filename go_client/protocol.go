@@ -66,10 +66,17 @@ func RequestRawConfig(conn net.Conn, deviceID, password string) (ip, dnsCSV stri
 		return "", "", 0, fmt.Errorf("отправка GETCONF_RAW: %w", err)
 	}
 
-	resp, readErr := readRawConfigResponse(conn, 8*time.Second)
+	b := make([]byte, 4096)
+	if err = conn.SetReadDeadline(time.Now().Add(45 * time.Second)); err != nil {
+		return "", "", 0, fmt.Errorf("установка дедлайна: %w", err)
+	}
+	n, readErr := conn.Read(b)
+	_ = conn.SetReadDeadline(time.Time{})
 	if readErr != nil {
 		return "", "", 0, fmt.Errorf("чтение ответа RAWCONF: %w", readErr)
 	}
+
+	resp := string(b[:n])
 	if resp == "NOCONF" {
 		return "", "", 0, nil
 	}
@@ -87,7 +94,7 @@ func RequestRawConfig(conn net.Conn, deviceID, password string) (ip, dnsCSV stri
 		}
 	}
 	if !strings.HasPrefix(resp, "RAWCONF:") {
-		return "", "", 0, fmt.Errorf("неожиданный ответ RAWCONF")
+		return "", "", 0, fmt.Errorf("неожиданный ответ RAWCONF: %q", resp)
 	}
 
 	parts := strings.Split(strings.TrimPrefix(resp, "RAWCONF:"), "|")
@@ -99,26 +106,4 @@ func RequestRawConfig(conn net.Conn, deviceID, password string) (ip, dnsCSV stri
 		return "", "", 0, fmt.Errorf("некорректный MTU в RAWCONF: %q", parts[2])
 	}
 	return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), mtuVal, nil
-}
-
-// A relayed UDP request can be lost. Bound each allocation attempt and
-// ignore unrelated datagrams while waiting for the server's control reply.
-func readRawConfigResponse(conn net.Conn, timeout time.Duration) (string, error) {
-	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
-		return "", err
-	}
-	defer conn.SetReadDeadline(time.Time{})
-	buf := make([]byte, 4096)
-	ignored := 0
-	for {
-		n, err := conn.Read(buf)
-		if err != nil {
-			return "", fmt.Errorf("%w (посторонних пакетов: %d)", err, ignored)
-		}
-		response := string(buf[:n])
-		if response == "NOCONF" || strings.HasPrefix(response, "RAWCONF:") || strings.HasPrefix(response, "DENIED:") {
-			return response, nil
-		}
-		ignored++
-	}
 }
