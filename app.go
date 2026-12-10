@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.5.4"
+const AppVersion = "0.5.5"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1121,7 +1121,7 @@ func generateUUID() string {
 // Auto follows qWDTT's conventional Direct port for imported links.
 func resolveTunnelTransport(peer, transport string) (string, bool) {
 	switch transport {
-	case "dtls", "direct", "raw":
+	case "dtls", "direct", "raw", "raw-tcp":
 		return transport, true
 	case "", "auto":
 		_, port, _ := net.SplitHostPort(peer)
@@ -1147,7 +1147,8 @@ func (a *App) TunnelStart(
 	if a.tunnelRunning {
 		return "already running"
 	}
-	if mode == "raw" && (!fullVPN || !a.VPNEnabledByDefault()) {
+	rawMode := mode == "raw" || mode == "raw-tcp"
+	if rawMode && (!fullVPN || !a.VPNEnabledByDefault()) {
 		return "RAW требует системного VPN на Linux."
 	}
 	if fullVPN {
@@ -1228,7 +1229,7 @@ func (a *App) TunnelStart(
 	}
 
 	rawSocket := ""
-	if mode == "raw" {
+	if rawMode {
 		rawSocket = filepath.Join(exeDir, fmt.Sprintf("raw-%d.sock", os.Getpid()))
 		if len(rawSocket) >= 104 {
 			return "Путь к сокету RAW слишком длинный."
@@ -1237,6 +1238,9 @@ func (a *App) TunnelStart(
 			return err.Error()
 		}
 		args = append(args, "-mode", "rawtun", "-notls", "-tun-fd-sock", rawSocket)
+		if mode == "raw-tcp" {
+			args = append(args, "-turn-transport", "tcp")
+		}
 	}
 	cmd := exec.Command(a.clientExe, args...)
 	cmd.Dir = exeDir
@@ -1932,7 +1936,7 @@ func (a *App) SetWindowsVPNMode(enabled bool) string {
 	if !running || params == nil || params.fullVPN == enabled {
 		return ""
 	}
-	if !enabled && params.transport == "raw" {
+	if !enabled && (params.transport == "raw" || params.transport == "raw-tcp") {
 		return "Для RAW требуется системный VPN. Сначала остановите соединение или выберите WireGuard."
 	}
 	a.SystemProxyDisable()
