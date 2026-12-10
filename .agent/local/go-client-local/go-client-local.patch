@@ -116,3 +116,30 @@ index 0000000..17fdd36
 +	return nil, fmt.Errorf("tun-fd-sock: not supported on windows")
 +}
 \ No newline at end of file
+diff --git a/go_client/creds_teams_test.go b/go_client/creds_teams_test.go
+index 3b3bcce..7701a39 100644
+--- a/go_client/creds_teams_test.go
++++ b/go_client/creds_teams_test.go
+@@ -7,6 +7,7 @@ import (
+ 	neturl "net/url"
+ 	"os"
+ 	"path/filepath"
++	"runtime"
+ 	"strconv"
+ 	"strings"
+ 	"testing"
+@@ -148,8 +149,12 @@ func TestTeamsDiskCacheSurvivesRestartAndDrop(t *testing.T) {
+ 		t.Error("entry about to expire reused")
+ 	}
+ 	info, err := os.Stat(teamsCacheFile)
+-	if err != nil || info.Mode().Perm() != 0o600 {
+-		t.Errorf("cache file mode: %v %v", info, err)
++	if err != nil {
++		t.Fatalf("stat cache: %v", err)
++	}
++	// Windows uses ACLs inherited from the private user cache directory.
++	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
++		t.Errorf("cache file mode: %v", info.Mode().Perm())
+ 	}
+ }
+ 
