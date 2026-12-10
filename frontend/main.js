@@ -294,6 +294,7 @@ function switchTab(name) {
   const panel = document.getElementById('tab-' + name);
   panel.classList.remove('hidden');
   panel.classList.add('active');
+  document.querySelector('.content').scrollTo({ top: 0, behavior: 'instant' });
 
   // Обновляем заголовок и подзаголовок в шапке
   const meta = TAB_META[name] || { title: name, sub: '' };
