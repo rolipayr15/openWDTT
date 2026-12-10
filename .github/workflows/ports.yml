@@ -33,6 +33,25 @@ jobs:
           printf '{"api":1,"kind":"transport","executable":"%s"}\n' "$name" > ../port/transport.OWDTT
           tar -czf "../openWDTT-transport-$GOOS-$GOARCH.tar.gz" -C ../port .
           echo "PORT=$GOOS-$GOARCH" >> "$GITHUB_ENV"
+      - name: Run Linux transport help
+        if: startsWith(matrix.target, 'linux/')
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          tar -xzf "openWDTT-transport-linux-${TARGET#*/}.tar.gz" -C "$RUNNER_TEMP"
+          runner=()
+          case "$TARGET" in
+            linux/386) runner=(qemu-i386) ;;
+            linux/arm) runner=(qemu-arm) ;;
+            linux/arm64) runner=(qemu-aarch64) ;;
+            linux/riscv64) runner=(qemu-riscv64) ;;
+          esac
+          if (( ${#runner[@]} )); then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends qemu-user
+          fi
+          timeout 20 "${runner[@]}" "$RUNNER_TEMP/openwdtt-transport" -h > "$RUNNER_TEMP/transport-help.txt" 2>&1
+          grep -q '^Usage of' "$RUNNER_TEMP/transport-help.txt"
       - uses: actions/upload-artifact@v5
         with:
           name: openWDTT-transport-${{ env.PORT }}

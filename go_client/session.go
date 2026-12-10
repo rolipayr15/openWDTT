@@ -430,48 +430,34 @@ func RunSession(
 	stats.ActiveConnections.Add(1)
 	defer stats.ActiveConnections.Add(-1)
 
-	// Запрос конфига
-	if getConfig && configCh != nil && tp.RawMode {
-		ip, dnsCSV, mtu, confErr := RequestRawConfig(activeConn, deviceID, password)
-		if confErr != nil {
-			errStr := confErr.Error()
-			if strings.Contains(errStr, "FATAL_AUTH") {
-				return false, confErr
-			}
-			log.Printf("[ВОРКЕР #%d] Ошибка RAW-конфига: %v", sessionID, confErr)
-		} else if ip != "" {
-			conf := fmt.Sprintf("RAWCONF:%s|%s|%d", ip, dnsCSV, mtu)
-			select {
-			case configCh <- conf:
-				configDelivered = true
-				log.Printf("[ВОРКЕР #%d] RAW-конфиг получен, IP туннеля %s", sessionID, ip)
-			default:
-				configDelivered = true
-				log.Printf("[ВОРКЕР #%d] RAW-конфиг уже получен другим воркером", sessionID)
+	// Failed requests must end the session so the group releases its
+	// single config-request slot before another attempt.
+	if getConfig && configCh != nil {
+		var conf string
+		var confErr error
+		if tp.RawMode {
+			var ip, dnsCSV string
+			var mtu int
+			ip, dnsCSV, mtu, confErr = RequestRawConfig(activeConn, deviceID, password)
+			if ip != "" {
+				conf = fmt.Sprintf("RAWCONF:%s|%s|%d", ip, dnsCSV, mtu)
 			}
 		} else {
-			log.Printf("[ВОРКЕР #%d] Сервер пока не выдал IP туннеля, повторю позже", sessionID)
+			conf, confErr = RequestConfig(activeConn, localPort, deviceID, password)
 		}
-	} else if getConfig && configCh != nil {
-		conf, confErr := RequestConfig(activeConn, localPort, deviceID, password)
 		if confErr != nil {
-			errStr := confErr.Error()
-			if strings.Contains(errStr, "FATAL_AUTH") {
-				return false, confErr
-			}
-			log.Printf("[ВОРКЕР #%d] Ошибка конфига: %v", sessionID, confErr)
-		} else if conf != "" {
-			select {
-			case configCh <- conf:
-				configDelivered = true
-				log.Printf("[ВОРКЕР #%d] Конфиг получен", sessionID)
-			default:
-				configDelivered = true
-				log.Printf("[ВОРКЕР #%d] Конфиг уже получен другим воркером", sessionID)
-			}
-		} else {
-			log.Printf("[ВОРКЕР #%d] Сервер пока не выдал WireGuard-конфиг, повторю позже", sessionID)
+			return false, fmt.Errorf("запрос конфигурации туннеля: %w", confErr)
 		}
+		if conf == "" {
+			return false, fmt.Errorf("сервер пока не выдал конфигурацию туннеля")
+		}
+		select {
+		case configCh <- conf:
+			log.Printf("[ВОРКЕР #%d] Конфиг получен", sessionID)
+		default:
+			log.Printf("[ВОРКЕР #%d] Конфиг уже получен другим воркером", sessionID)
+		}
+		configDelivered = true
 	} else {
 		if authErr := SendAuth(activeConn, deviceID, password); authErr != nil {
 			log.Printf("[ВОРКЕР #%d] Ошибка авторизации: %v", sessionID, authErr)
