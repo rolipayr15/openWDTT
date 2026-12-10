@@ -1240,7 +1240,7 @@ body.light {
 
 /* Desktop navigation keeps connection and routing controls in view. */
 @media (min-width: 900px) {
-  .app-layout { flex-direction: row; }
+  .app-shell { flex-direction: row; }
   .sidebar { position: static; width: 168px; flex: 0 0 168px; height: auto; flex-direction: column; border-radius: 12px; }
   .sidebar-brand { display: flex; }
   .sidebar-nav { flex-direction: column; overflow-y: auto; }
