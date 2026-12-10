@@ -32,14 +32,14 @@ openWDTT — форк WinDTT, созданный для исправления �
 
 ## Сборка из исходников
 
-Нужны Go 1.26 и Bash. Из корня репозитория подготовьте локальный слой и установите Wails для графической сборки.
+Нужны Go 1.26 и Bash. Для сборки этой альфы переключитесь на тег `v0.5.2` командой `git checkout v0.5.2`. Из корня репозитория подготовьте локальный слой и установите Wails для графической сборки.
 
 ```bash
 bash .agent/local/go-client-local/apply.sh
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
 ```
 
-**Консольный транспорт.** В `go_client` выполните `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=readonly -o openwdtt-transport .`, подставив пару из матрицы CI. Для Windows используйте имя с `.exe`. Для NetBSD и DragonFly добавьте в команду сборки `-modfile="$(bash ../packaging/ports/wireguard-bsd.sh)"`. [Команды сборки транспорта](.github/workflows/ports.yml)
+**Консольный транспорт.** В `go_client` выполните `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=readonly -o openwdtt-transport .`, подставив пару из матрицы CI. Для Windows используйте имя с `.exe`. Для NetBSD и DragonFly добавьте в команду сборки `-modfile="$(bash ../packaging/ports/wireguard-bsd.sh)"`. [Команды сборки транспорта](https://github.com/rolipayr15/openWDTT/blob/v0.5.2/.github/workflows/ports.yml)
 
 **Linux с GUI.** На Ubuntu установите `build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`. Используйте нативную машину целевой архитектуры. Из корня репозитория выполните:
 
@@ -55,7 +55,7 @@ wails build -platform "linux/$(go env GOARCH)" -tags webkit2_41 -o WinDTT
 
 **Windows с GUI.** Используйте Go для нужной архитектуры, Git Bash, Wails и WebView2. Соберите `go_client` в `wdtt-client.exe` и Linux x64 сервер в `assets/server/wdtt-server`, как выше. Соберите приложение командой `wails build -platform windows/amd64` или `wails build -platform windows/arm64`. Соберите помощник из `systemvpn` с `CGO_ENABLED=0 go build -mod=readonly -tags with_gvisor -o ../build/bin/WinDTT-VPN.exe .`. Положите оба EXE рядом.
 
-**macOS.** Установите Xcode Command Line Tools через `xcode-select --install`. Для универсального GUI workflow собирает транспорт под обе архитектуры, объединяет через `lipo` в `wdtt-client.exe`, встраивает Linux x64 сервер и запускает `wails build -platform darwin/universal`. В этом теге доступны два консольных пакета. [Команды настольного CI](.github/workflows/build.yml)
+**macOS.** Установите Xcode Command Line Tools через `xcode-select --install`. Для универсального GUI workflow собирает транспорт под обе архитектуры, объединяет через `lipo` в `wdtt-client.exe`, встраивает Linux x64 сервер и запускает `wails build -platform darwin/universal`. В этом теге доступны два консольных пакета. [Команды настольного CI](https://github.com/rolipayr15/openWDTT/blob/v0.5.2/.github/workflows/build.yml)
 
 ## Планы портирования
 
