@@ -1,0 +1,34 @@
+name: openWDTT transport ports
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        target: [linux/386, linux/amd64, linux/arm, linux/arm64, linux/riscv64, windows/386, windows/amd64, windows/arm64, darwin/amd64, darwin/arm64, freebsd/amd64, freebsd/arm64, openbsd/amd64, netbsd/amd64, dragonfly/amd64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: go_client/go.sum
+      - run: bash .agent/local/go-client-local/apply.sh
+      - working-directory: go_client
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          export GOOS=${TARGET%/*} GOARCH=${TARGET#*/} CGO_ENABLED=0
+          name=openwdtt-transport
+          if [[ $GOOS == windows ]]; then name+=.exe; fi
+          mkdir -p ../port
+          go build -mod=readonly -trimpath -ldflags="-s -w" -o "../port/$name" .
+          printf '{"api":1,"kind":"transport","executable":"%s"}\n' "$name" > ../port/transport.OWDTT
+          echo "PORT=$GOOS-$GOARCH" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: openWDTT-transport-${{ env.PORT }}
+          path: port/

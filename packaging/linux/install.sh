@@ -15,7 +15,7 @@ case "$(uname -m)" in
   aarch64) machine=b700 ;;
   *) echo 'WinDTT требует Linux x86_64 или ARM64.' >&2; exit 1 ;;
 esac
-for name in WinDTT WinDTT-VPN; do
+for name in WinDTT WinDTT-VPN openwdtt-transport; do
   if [[ ! -f "$src/$name" ]] ||
      [[ $(od -An -tx1 -N 6 "$src/$name" | tr -d ' \n') != 7f454c460201 ]] ||
      [[ $(od -An -tx1 -j 18 -N 2 "$src/$name" | tr -d ' \n') != "$machine" ]]; then
@@ -59,6 +59,10 @@ install -m 0755 "$src/WinDTT" "$stage/WinDTT"
 install -m 0700 "$src/WinDTT-VPN" "$stage/WinDTT-VPN"
 setfacl -m "u:$SUDO_UID:rx" "$stage/WinDTT-VPN"
 setcap cap_net_admin,cap_net_raw=ep "$stage/WinDTT-VPN"
+install -m 0755 "$src/openwdtt-transport" "$stage/openwdtt-transport"
+install -m 0644 "$src/transport.OWDTT" "$stage/transport.OWDTT"
+mv -fT "$stage/openwdtt-transport" "$dest/openwdtt-transport"
+mv -fT "$stage/transport.OWDTT" "$dest/transport.OWDTT"
 mv -fT "$stage/WinDTT-VPN" "$dest/WinDTT-VPN"
 mv -fT "$stage/WinDTT" "$dest/WinDTT"
 ln -sfn "$dest/WinDTT" /usr/local/bin/windtt

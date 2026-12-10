@@ -429,8 +429,9 @@ jobs:
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
           wails build -platform "linux/$ARCH" -tags webkit2_41 -o WinDTT
-          cp build/bin/WinDTT packaging/linux/install.sh LICENSE dist/linux/
-          tar -czf "dist/WinDTT-v$VERSION-linux-$PACKAGE_ARCH.tar.gz" -C dist/linux WinDTT WinDTT-VPN install.sh LICENSE
+          cp wdtt-client.exe dist/linux/openwdtt-transport
+          cp build/bin/WinDTT packaging/linux/transport.OWDTT packaging/linux/install.sh LICENSE dist/linux/
+          tar -czf "dist/WinDTT-v$VERSION-linux-$PACKAGE_ARCH.tar.gz" -C dist/linux WinDTT WinDTT-VPN openwdtt-transport transport.OWDTT install.sh LICENSE
       - name: Test installed VPN in a Linux network namespace
         run: |
           sudo modprobe tun || true

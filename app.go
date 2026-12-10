@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.5.1"
+const AppVersion = "0.5.2"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1169,6 +1169,12 @@ func (a *App) TunnelStart(
 
 	// Запоминаем путь к wg-turn.conf — go_client создаст его рядом с собой
 	exeDir := filepath.Dir(a.clientExe)
+	if a.VPNEnabledByDefault() {
+		exeDir = filepath.Join(a.baseDir, "runtime")
+		if err := os.MkdirAll(exeDir, 0700); err != nil {
+			return err.Error()
+		}
+	}
 	a.wgConfPath = filepath.Join(exeDir, "wg-turn.conf")
 
 	// Генерируем device_id если пустой и сохраняем в конфиг
@@ -1219,7 +1225,7 @@ func (a *App) TunnelStart(
 	}
 
 	cmd := exec.Command(a.clientExe, args...)
-	cmd.Dir = filepath.Dir(a.clientExe) // wg-turn.conf создаётся в этой папке
+	cmd.Dir = exeDir
 	cmd.SysProcAttr = sysProcAttr()
 
 	stdin, err := cmd.StdinPipe()

@@ -1237,3 +1237,14 @@ body.light {
   .card-head, .profile-bar { flex-wrap: wrap; }
   .sidebar-nav .tab, body.sidebar-collapsed .sidebar-nav .tab { flex: 0 0 68px; }
 }
+
+/* Desktop navigation keeps connection and routing controls in view. */
+@media (min-width: 900px) {
+  .app-layout { flex-direction: row; }
+  .sidebar { position: static; width: 168px; flex: 0 0 168px; height: auto; flex-direction: column; border-radius: 12px; }
+  .sidebar-brand { display: flex; }
+  .sidebar-nav { flex-direction: column; overflow-y: auto; }
+  .sidebar-nav .tab { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; padding: 10px; border-radius: 8px; }
+  .sidebar-nav .tab .tab-label { font-size: 13px; }
+  .connection-hero { border-inline-start: 4px solid var(--accent); }
+}
