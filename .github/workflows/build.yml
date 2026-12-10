@@ -402,6 +402,7 @@ jobs:
             go.sum
             go_client/go.sum
             server_src/go.sum
+            systemvpn/go.sum
       - name: Install Linux GUI dependencies
         run: |
           sudo apt-get update
@@ -412,9 +413,13 @@ jobs:
           mkdir -p assets/server
           (cd go_client && CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../wdtt-client.exe .)
           (cd server_src && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../assets/server/wdtt-server .)
+      - name: Build Linux VPN engine
+        run: |
+          mkdir -p dist/linux
+          (cd systemvpn && CGO_ENABLED=0 go build -mod=readonly -trimpath -tags with_gvisor -o ../dist/linux/WinDTT-VPN .)
       - name: Test Linux application and engine
         run: |
-          go test -tags webkit2_41 ./...
+          WDTT_VPN_TEST_HELPER="$PWD/dist/linux/WinDTT-VPN" go test -tags webkit2_41 ./...
           (cd go_client && go test ./...)
       - name: Build and package Linux GUI
         env:
@@ -424,8 +429,28 @@ jobs:
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
           wails build -platform "linux/$ARCH" -tags webkit2_41 -o WinDTT
-          mkdir -p dist
-          tar -czf "dist/WinDTT-v$VERSION-linux-$PACKAGE_ARCH.tar.gz" -C build/bin WinDTT -C ../.. LICENSE
+          cp build/bin/WinDTT packaging/linux/install.sh LICENSE dist/linux/
+          tar -czf "dist/WinDTT-v$VERSION-linux-$PACKAGE_ARCH.tar.gz" -C dist/linux WinDTT WinDTT-VPN install.sh LICENSE
+      - name: Test installed VPN in a Linux network namespace
+        run: |
+          sudo modprobe tun || true
+          if [[ ! -c /dev/net/tun ]]; then
+            sudo install -d /dev/net
+            sudo mknod -m 0666 /dev/net/tun c 10 200
+          fi
+          bash dist/linux/install.sh
+          getcap /usr/local/lib/windtt/WinDTT-VPN | grep -q 'cap_net_admin,cap_net_raw=ep'
+          go test -tags webkit2_41 -c -o "$RUNNER_TEMP/windtt-vpn.test" .
+          sudo unshare --net bash -eu -c '
+            ip link set lo up
+            ip link add testwan type dummy
+            ip addr add 192.0.2.2/24 dev testwan
+            ip link set testwan up
+            ip route add default dev testwan
+            setpriv --reuid "$1" --regid "$2" --init-groups env               WDTT_VPN_TEST_HELPER=/usr/local/lib/windtt/WinDTT-VPN WDTT_VPN_TEST_NETNS=1               "$3" -test.run=^TestWindowsVPNConfiguration$ -test.v
+            [[ -z $(ip route show table 21617 2>/dev/null || true) ]]
+            ! ip rule show | grep -Eq "^2165[0-9]:"
+          ' _ "$(id -u)" "$(id -g)" "$RUNNER_TEMP/windtt-vpn.test"
       - uses: actions/upload-artifact@v5
         with:
           name: WinDTT-v${{ needs.check-version.outputs.version }}-linux-${{ matrix.package_arch }}
@@ -461,4 +486,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "${packages[@]}" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "WinDTT $GITHUB_REF_NAME" \
-            --notes 'Движки qWDTT v1.5.1, VK Teams и маскировка «Голос + видео». Интерфейс адаптирован из Android. Windows: распакуйте оба EXE, для системного VPN запустите WinDTT от администратора. Linux: распакуйте архив, установите GTK 3 и WebKitGTK 4.1 и запустите ./WinDTT. Системный VPN в этом релизе доступен на Windows; на Linux используйте локальный SOCKS5 или HTTP-прокси.'
+            --notes 'Движки qWDTT v1.5.1, VK Teams и маскировка «Голос + видео». Интерфейс адаптирован из Android. Windows: распакуйте оба EXE, для системного VPN запустите WinDTT от администратора. Linux: распакуйте архив для своей архитектуры, выполните bash install.sh и запустите windtt. Установщик поставит зависимости, системный VPN включён по умолчанию. Локальные SOCKS5 и HTTP доступны при выключенном системном VPN.'

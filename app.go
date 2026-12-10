@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.5.0"
+const AppVersion = "0.5.1"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -269,14 +269,17 @@ func (a *App) startup(ctx context.Context) {
 
 	// Определяем пути
 	exe, _ := os.Executable()
-	a.baseDir = filepath.Dir(exe)
-	a.configFile = filepath.Join(a.baseDir, "windtt_config.json")
+	a.configFile = configFilePath()
+	a.baseDir = filepath.Dir(a.configFile)
+	if err := os.MkdirAll(a.baseDir, 0700); err != nil {
+		a.log("Не удалось создать каталог настроек: "+err.Error(), "error")
+	}
 	a.ruleset = NewRulesetManager(a.baseDir)
 
 	if a.overrideClientExe != "" {
 		a.clientExe = a.overrideClientExe
 	} else {
-		a.clientExe = filepath.Join(a.baseDir, "wdtt-client.exe")
+		a.clientExe = filepath.Join(filepath.Dir(exe), "wdtt-client.exe")
 	}
 
 	// Загружаем конфиг
@@ -534,14 +537,19 @@ func (a *App) shutdown(ctx context.Context) {
 
 // ── Config API ────────────────────────────────────────────────────────────────
 
-// configFilePath возвращает путь к конфигу рядом с исполняемым файлом. Общий для
-// startup и для чтения настроек до создания окна (main.go читает GPU-флаг).
+// configFilePath is shared by startup and the pre-window GPU settings lookup.
 func configFilePath() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return "windtt_config.json"
 	}
-	return filepath.Join(filepath.Dir(exe), "windtt_config.json")
+	dir := filepath.Dir(exe)
+	if dir == linuxInstallDir {
+		if config, err := os.UserConfigDir(); err == nil {
+			dir = filepath.Join(config, "WinDTT")
+		}
+	}
+	return filepath.Join(dir, "windtt_config.json")
 }
 
 // gpuDisabledFromConfig читает флаг отключения GPU-ускорения из конфига ДО
@@ -1140,14 +1148,8 @@ func (a *App) TunnelStart(
 		return "already running"
 	}
 	if fullVPN {
-		if !a.WindowsVPNSupported() {
-			return "Системный VPN доступен в Windows"
-		}
-		if _, err := os.Stat(a.vpnExecutable()); err != nil {
-			return "WinDTT-VPN.exe не найден. Распакуйте оба EXE из ZIP релиза в одну папку."
-		}
-		if !vpnHasAdministrator() {
-			return "Для системного VPN запустите WinDTT от имени администратора."
+		if message := a.vpnPrerequisite(); message != "" {
+			return message
 		}
 		if a.sysProxyOn.Load() {
 			return "Отключите системный прокси перед запуском системного VPN."
@@ -1891,11 +1893,8 @@ func (a *App) pingLoop(stop chan struct{}) {
 // SetWindowsVPNMode applies the requested mode to the running profile.
 func (a *App) SetWindowsVPNMode(enabled bool) string {
 	if enabled {
-		if !vpnHasAdministrator() {
-			return "Для системного VPN запустите WinDTT от имени администратора."
-		}
-		if _, err := os.Stat(a.vpnExecutable()); err != nil {
-			return "WinDTT-VPN.exe не найден. Распакуйте оба EXE из ZIP релиза."
+		if message := a.vpnPrerequisite(); message != "" {
+			return message
 		}
 	}
 	a.tunnelMu.Lock()

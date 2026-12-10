@@ -78,7 +78,7 @@ func buildWindowsVPN(conf string, cfg Config, manager *RulesetManager, clientExe
 	}
 	rules = append(rules, userRules...)
 	stack := "mixed"
-	if runtime.GOARCH == "arm64" {
+	if runtime.GOOS == "linux" || runtime.GOARCH == "arm64" {
 		// ARM64 Windows runners can start the mixed adapter but stall on TCP.
 		stack = "gvisor"
 	}
@@ -86,6 +86,10 @@ func buildWindowsVPN(conf string, cfg Config, manager *RulesetManager, clientExe
 		"type": "tun", "tag": "win-tun", "interface_name": windowsVPNAdapterName, "mtu": wg.mtu,
 		"address":    []string{"172.31.255.1/30", "fdc4:7d54:23a9::1/126"},
 		"auto_route": true, "strict_route": true, "stack": stack,
+	}
+	if runtime.GOOS == "linux" {
+		adapter["iproute2_table_index"] = 21617
+		adapter["iproute2_rule_index"] = 21650
 	}
 	if len(relayIPs) > 0 {
 		var exclude []string

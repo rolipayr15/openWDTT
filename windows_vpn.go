@@ -21,10 +21,41 @@ type windowsVPNProcess struct {
 	done  chan struct{}
 }
 
-func (a *App) WindowsVPNSupported() bool { return runtime.GOOS == "windows" }
+const linuxInstallDir = "/usr/local/lib/windtt"
+
+func (a *App) WindowsVPNSupported() bool {
+	return runtime.GOOS == "windows" || runtime.GOOS == "linux"
+}
+
+func (a *App) VPNEnabledByDefault() bool { return runtime.GOOS == "linux" }
 
 func (a *App) vpnExecutable() string {
+	if runtime.GOOS == "linux" {
+		return filepath.Join(linuxInstallDir, "WinDTT-VPN")
+	}
 	return filepath.Join(a.baseDir, "WinDTT-VPN.exe")
+}
+
+func (a *App) vpnPrerequisite() string {
+	switch runtime.GOOS {
+	case "linux":
+		if _, err := exec.LookPath(a.vpnExecutable()); err != nil {
+			return "Системный VPN требует установки WinDTT. Запустите bash install.sh из архива релиза."
+		}
+		if _, err := os.Stat("/dev/net/tun"); err != nil {
+			return "Устройство /dev/net/tun недоступно. Проверьте поддержку TUN в Linux."
+		}
+	case "windows":
+		if _, err := os.Stat(a.vpnExecutable()); err != nil {
+			return "WinDTT-VPN.exe не найден. Распакуйте оба EXE из ZIP релиза в одну папку."
+		}
+		if !vpnHasAdministrator() {
+			return "Для системного VPN запустите WinDTT от имени администратора."
+		}
+	default:
+		return "Системный VPN доступен в Windows и Linux."
+	}
+	return ""
 }
 
 func (a *App) startWindowsVPN(owner *exec.Cmd, conf string, relayIPs []netip.Addr) error {
@@ -108,7 +139,7 @@ func (a *App) startWindowsVPN(owner *exec.Cmd, conf string, relayIPs []netip.Add
 	case err := <-sent:
 		if err != nil {
 			p.stop()
-			return errors.New("не удалось передать настройки адаптеру Windows")
+			return errors.New("не удалось передать настройки сетевому адаптеру")
 		}
 	case <-timer.C:
 		p.stop()
@@ -132,7 +163,7 @@ func (a *App) startWindowsVPN(owner *exec.Cmd, conf string, relayIPs []netip.Add
 		}
 		a.vpnMu.Unlock()
 		if unexpected {
-			a.log("Системный VPN завершился. Маршруты Windows возвращаются в обычный режим.", "error")
+			a.log("Системный VPN завершился. Системные маршруты возвращаются в обычный режим.", "error")
 			_ = p.owner.Process.Kill()
 		}
 	}()

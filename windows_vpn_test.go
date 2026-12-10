@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func TestWindowsVPNConfiguration(t *testing.T) {
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("helper rejected test configuration: %v\n%s", err, output)
 		}
-		if vpnHasAdministrator() {
+		if vpnHasAdministrator() || (runtime.GOOS == "linux" && os.Getenv("WDTT_VPN_TEST_NETNS") == "1") {
 			smokeWindowsVPNAdapter(t, helper, settings)
 		}
 	}
@@ -78,18 +79,23 @@ func TestWindowsVPNMissingRuleset(t *testing.T) {
 	}
 }
 
-// Exercise Wintun and route teardown on the Windows runner without changing
+// Exercise TUN and route teardown on the Windows runner without changing
 // its default routes or DNS settings.
 func smokeWindowsVPNAdapter(t *testing.T, helper string, config vpnObject) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	const adapterName = "WinDTT-Integration"
+	adapterName := "WinDTT-Integration"
+	if runtime.GOOS == "linux" {
+		adapterName = "wdtt-test"
+	}
 	adapter := config["inbounds"].([]vpnObject)[0]
 	adapter["interface_name"] = adapterName
-	adapter["route_address"] = []string{"198.18.25.0/24"}
-	adapter["strict_route"] = false
+	if runtime.GOOS != "linux" {
+		adapter["route_address"] = []string{"198.18.25.0/24"}
+		adapter["strict_route"] = false
+	}
 	adapter["dns_mode"] = "disabled"
 	probePeer := newVPNTestPeer(t, config)
 
@@ -137,22 +143,22 @@ func smokeWindowsVPNAdapter(t *testing.T, helper string, config vpnObject) {
 	}
 	_ = stdin.Close()
 	if err := cmd.Wait(); err != nil || !ready {
-		t.Fatalf("Wintun lifecycle failed: %v, ready=%t\n%s", err, ready, stderr.String())
+		t.Fatalf("TUN lifecycle failed: %v, ready=%t\n%s", err, ready, stderr.String())
 	}
 	if adapterErr != nil {
-		t.Fatalf("Wintun interface missing after startup: %v", adapterErr)
+		t.Fatalf("TUN interface missing after startup: %v", adapterErr)
 	}
 	if httpErr != nil {
-		t.Fatalf("HTTPS through Wintun and WireGuard: %v\n%s", httpErr, stderr.String())
+		t.Fatalf("HTTPS through TUN and WireGuard: %v\n%s", httpErr, stderr.String())
 	}
 	for i := 0; i < 10; i++ {
 		if _, err := net.InterfaceByName(adapterName); err != nil {
-			t.Log("Wintun started and released the dedicated test interface")
+			t.Log("TUN started and released the dedicated test interface")
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("Wintun test interface remained after shutdown")
+	t.Fatal("TUN test interface remained after shutdown")
 }
 
 func newVPNTestPeer(t *testing.T, config vpnObject) *httptest.Server {

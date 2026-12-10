@@ -1,4 +1,4 @@
-// The Windows VPN engine receives its configuration over stdin and releases the
+// The system VPN engine receives its configuration over stdin and releases the
 // TUN interface when the parent closes the pipe, including on parent exit.
 package main
 
