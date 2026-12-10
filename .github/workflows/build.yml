@@ -3,7 +3,6 @@ name: Build WinDTT (Wails)
 on:
   push:
     branches: [main]
-    tags: ['v*-preview.*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -457,34 +456,3 @@ jobs:
           name: WinDTT-v${{ needs.check-version.outputs.version }}-linux-${{ matrix.package_arch }}
           path: dist/*.tar.gz
           if-no-files-found: error
-
-  release-desktop:
-    needs: [check-version, build, build-linux]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v5
-        with:
-          pattern: WinDTT-v${{ needs.check-version.outputs.version }}-*
-          merge-multiple: true
-          path: release
-      - name: Publish preliminary release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-        run: |
-          [[ "$GITHUB_REF_NAME" == "v$VERSION-preview."* ]]
-          cd release
-          packages=(
-            "WinDTT-v$VERSION-windows-x64.zip"
-            "WinDTT-v$VERSION-windows-arm64.zip"
-            "WinDTT-v$VERSION-linux-x64.tar.gz"
-            "WinDTT-v$VERSION-linux-arm64.tar.gz"
-          )
-          sha256sum "${packages[@]}" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" "${packages[@]}" SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-            --title "WinDTT $GITHUB_REF_NAME" \
-            --notes 'Движки qWDTT v1.5.1, VK Teams и маскировка «Голос + видео». Интерфейс адаптирован из Android. Windows: распакуйте оба EXE, для системного VPN запустите WinDTT от администратора. Linux: распакуйте архив для своей архитектуры, выполните bash install.sh и запустите windtt. Установщик поставит зависимости, системный VPN включён по умолчанию. Локальные SOCKS5 и HTTP доступны при выключенном системном VPN.'

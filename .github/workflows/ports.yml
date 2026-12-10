@@ -25,10 +25,15 @@ jobs:
           name=openwdtt-transport
           if [[ $GOOS == windows ]]; then name+=.exe; fi
           mkdir -p ../port
-          go build -mod=readonly -trimpath -ldflags="-s -w" -o "../port/$name" .
+          options=()
+          case "$GOOS" in
+            netbsd|dragonfly) options+=("-overlay=$(bash ../packaging/ports/wireguard-overlay.sh)") ;;
+          esac
+          go build "${options[@]}" -mod=readonly -trimpath -ldflags="-s -w" -o "../port/$name" .
           printf '{"api":1,"kind":"transport","executable":"%s"}\n' "$name" > ../port/transport.OWDTT
+          tar -czf "../openWDTT-transport-$GOOS-$GOARCH.tar.gz" -C ../port .
           echo "PORT=$GOOS-$GOARCH" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v5
         with:
           name: openWDTT-transport-${{ env.PORT }}
-          path: port/
+          path: openWDTT-transport-${{ env.PORT }}.tar.gz
