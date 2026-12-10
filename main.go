@@ -57,7 +57,7 @@ func main() {
 	}
 
 	wailsErr := wails.Run(&options.App{
-		Title:     "WinDTT  v" + AppVersion,
+		Title:     "openWDTT  v" + AppVersion,
 		Width:     1050,
 		Height:    720,
 		MinWidth:  520,

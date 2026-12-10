@@ -24,23 +24,24 @@ for name in WinDTT WinDTT-VPN; do
   fi
 done
 
-source /etc/os-release
-case "${ID:-}" in
-  ubuntu|debian|linuxmint|pop|raspbian)
-    apt-get update
-    apt-get install -y libgtk-3-0 libwebkit2gtk-4.1-0 ca-certificates acl libcap2-bin iproute2
-    ;;
-  fedora)
-    dnf install -y gtk3 webkit2gtk4.1 ca-certificates acl libcap iproute
-    ;;
-  arch|manjaro|endeavouros)
-    pacman -S --needed --noconfirm gtk3 webkit2gtk-4.1 ca-certificates acl libcap iproute2
-    ;;
-  *)
-    echo "Автоустановка для ${PRETTY_NAME:-этого дистрибутива} не поддерживается." >&2
-    exit 1
-    ;;
-esac
+if command -v pacman >/dev/null; then
+  pacman -S --needed --noconfirm gtk3 webkit2gtk-4.1 ca-certificates acl libcap iproute2
+elif command -v apt-get >/dev/null; then
+  apt-get update
+  apt-get install -y libgtk-3-0 libwebkit2gtk-4.1-0 ca-certificates acl libcap2-bin iproute2
+elif command -v dnf >/dev/null; then
+  dnf install -y gtk3 webkit2gtk4.1 ca-certificates acl libcap iproute
+else
+  echo 'Проверяем уже установленные библиотеки и сетевые инструменты.'
+fi
+for tool in setfacl setcap ip ldd; do
+  command -v "$tool" >/dev/null || { echo "Для установки требуется $tool." >&2; exit 1; }
+done
+libs=$(ldd "$src/WinDTT") || { echo 'Системный загрузчик не поддерживает эту сборку.' >&2; exit 1; }
+if [[ "$libs" == *"not found"* ]]; then
+  echo "$libs" >&2
+  exit 1
+fi
 
 if [[ ! -c /dev/net/tun ]] && command -v modprobe >/dev/null; then
   modprobe tun || true
@@ -61,11 +62,12 @@ setcap cap_net_admin,cap_net_raw=ep "$stage/WinDTT-VPN"
 mv -fT "$stage/WinDTT-VPN" "$dest/WinDTT-VPN"
 mv -fT "$stage/WinDTT" "$dest/WinDTT"
 ln -sfn "$dest/WinDTT" /usr/local/bin/windtt
+ln -sfn "$dest/WinDTT" /usr/local/bin/openwdtt
 
 cat > "$stage/windtt.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=WinDTT
+Name=openWDTT
 Comment=WireGuard over VK TURN
 Exec=/usr/local/bin/windtt
 Icon=network-vpn

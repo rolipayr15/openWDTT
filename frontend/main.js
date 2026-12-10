@@ -253,7 +253,7 @@ window.addEventListener('load', async () => {
     document.getElementById('help-text').textContent = helpText(ver);
     const sv = document.getElementById('sidebar-version');
     if (sv) sv.textContent = 'v' + ver;
-    log('WinDTT v' + ver + ' запущен', 'success');
+    log('openWDTT v' + ver + ' запущен', 'success');
   } catch (e) { console.error('GetVersion:', e); }
   
   // Добавляем события для поля ввода правил
@@ -2028,7 +2028,7 @@ function escAttr(s) {
 
 // ── Help text ─────────────────────────────────────────────────────────────────
 function helpText(ver) {
-  return `WinDTT  v${ver}
+  return `openWDTT  v${ver}
 WireGuard over VK TURN — туннель через звонки VK
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

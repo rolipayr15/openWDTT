@@ -1,17 +1,10 @@
-# WinDTT
+# openWDTT
 
-Windows и macOS GUI-клиент для туннеля [WireGuard over VK TURN](https://github.com/SpaceNeuroX/proxy-turn-vk-android).
-
-Движок (`go_client`, `server_src`) зеркалируется из активного апстрима [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) (исходная кодовая база — amurcanov/proxy-turn-vk-android, ныне архив) и синхронизируется автоматически. GUI — Go + [Wails v2](https://wails.io) + Vanilla JS.
-
-> Образовательный проект. Не предназначен для производственного использования и обхода блокировок.
+openWDTT — самостоятельный форк [WinDTT](https://github.com/Mi0card/proxy-turn-vk-windows) для подключения через WireGuard over VK TURN. Автор форка — BardOwOeSaLo/r15. Транспорт основан на [qWDTT](https://github.com/SpaceNeuroX/proxy-turn-vk-android).
 
 ## Скачать
 
-Готовые сборки — на странице [Releases](../../releases), свежие автоматические сборки — в [Actions](../../actions) (последний успешный запуск → артефакт).
-
-- **Windows** — `WinDTT-v{версия}.exe`, установка не требуется.
-- **macOS** — `WinDTT.app` (см. раздел [macOS](#macos) про первый запуск).
+Готовые сборки для Windows и Linux x64 и ARM64 доступны в [Releases](../../releases). В Windows распакуйте оба EXE в одну папку. В Linux распакуйте архив и выполните `bash install.sh`.
 
 ## Быстрый старт
 
