@@ -1,180 +1,74 @@
-# WinDTT
+# openWDTT
 
-Windows и macOS GUI-клиент для туннеля [WireGuard over VK TURN](https://github.com/SpaceNeuroX/proxy-turn-vk-android).
+openWDTT — форк WinDTT, созданный для исправления ошибок и поддержки большего числа ОС и устройств. Проект переносит клиент WireGuard через VK TURN на разные платформы и развивает заменяемые компоненты. Автор форка — **BardOwOeSaLo/r15**. [WinDTT](https://github.com/Mi0card/proxy-turn-vk-windows) · [qWDTT](https://github.com/SpaceNeuroX/proxy-turn-vk-android)
 
-Движок (`go_client`, `server_src`) зеркалируется из активного апстрима [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) (исходная кодовая база — amurcanov/proxy-turn-vk-android, ныне архив) и синхронизируется автоматически. GUI — Go + [Wails v2](https://wails.io) + Vanilla JS.
+## Тестовые сборки
 
-> Образовательный проект. Не предназначен для производственного использования и обхода блокировок.
+Тег **v0.5.2** содержит отдельный пакет для каждой собранной ОС и архитектуры. Четыре настольных пакета содержат графический клиент и системный VPN. Остальные 15 архивов содержат консольный транспорт и манифест `transport.OWDTT`. SHA-256 опубликованных файлов приведены в `SHA256SUMS.txt`. Бинарники собраны из `cf32dd9`. Статус стабильного релиза получит версия, работа которой подтверждена на всех заявленных целях. [Пакеты тега](https://github.com/rolipayr15/openWDTT/releases/tag/v0.5.2) · [Настольный CI](https://github.com/rolipayr15/openWDTT/actions/runs/48616046001) · [CI транспорта](https://github.com/rolipayr15/openWDTT/actions/runs/48616045931)
 
-## Скачать
+| Система | Настольный клиент | Консольный транспорт |
+| --- | --- | --- |
+| Windows 10/11 | x64, ARM64 | x86, x64, ARM64 |
+| Linux | x64, ARM64. CI на Ubuntu 24.04 | x86, x64, ARMv7, ARM64, RISC-V 64 |
+| macOS | Отдельная цель групповой сборки | Intel x64, Apple Silicon |
+| FreeBSD | В планах | x64, ARM64 |
+| OpenBSD, NetBSD, DragonFly BSD | В планах | x64 |
 
-Готовые сборки — на странице [Releases](../../releases), свежие автоматические сборки — в [Actions](../../actions) (последний успешный запуск → артефакт).
+Для консольных архивов подтверждена компиляция. Минимальные рабочие версии ОС и подключение к VK предстоит подтвердить на устройствах. Метки `386`, `amd64`, `arm` и `arm64` означают x86, x64, ARMv7 и AArch64 соответственно.
 
-- **Windows** — `WinDTT-v{версия}.exe`, установка не требуется.
-- **macOS** — `WinDTT.app` (см. раздел [macOS](#macos) про первый запуск).
+## Установка и проверка
 
-## Быстрый старт
+- **Windows.** Распакуйте ZIP и запустите основной EXE из той же папки, где лежит `WinDTT-VPN.exe`. При необходимости установите Microsoft Edge WebView2 Runtime. Для системного VPN запустите клиент от администратора. [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
+- **Linux.** Распакуйте TAR.GZ, выполните `bash install.sh` и запустите `openwdtt`. Установщик использует sudo и ищет pacman, apt-get или dnf. Для ручной установки зависимостей используйте пакеты из таблицы, затем запустите установщик из распакованного архива.
+- **Транспорт.** Распакуйте соответствующий архив и выполните `./openwdtt-transport -h` или `openwdtt-transport.exe -h`. Для замены транспорта в настольном клиенте задайте `OPENWDTT_TRANSPORT_MODULE` с путём к `transport.OWDTT`. Модуль должен реализовывать API 1 клиента qWDTT.
 
-1. Вставьте ссылку `wdtt://…` (заполняет форму параметрами подключения) или `qwdtt://config?…` (импортирует готовый профиль с именем и параметрами), либо введите параметры вручную.
-2. Нажмите **Подключить**.
-3. При необходимости включите **Системный прокси** в шапке или используйте SOCKS5/HTTP напрямую.
+| Менеджер пакетов | Зависимости настольного клиента Linux |
+| --- | --- |
+| APT | `libgtk-3-0 libwebkit2gtk-4.1-0 ca-certificates acl libcap2-bin iproute2` |
+| pacman | `gtk3 webkit2gtk-4.1 ca-certificates acl libcap iproute2` |
+| DNF | `gtk3 webkit2gtk4.1 ca-certificates acl libcap iproute` |
 
-Профили подключения сохраняются, переключаются и переименовываются на вкладке **Подключение**.
+Для VPN нужен доступный `/dev/net/tun`. На FurrOS и производных Arch установщик выбирает pacman, когда он доступен. Для отчёта о тесте укажите ОС и версию, архитектуру, имя архива, режим VPN или прокси и приложите журнал без секретов, токенов и приватных ключей. [Issues](https://github.com/rolipayr15/openWDTT/issues)
 
-## Возможности
+## Сборка из исходников
 
-- Подключение по ссылке (`wdtt://`, `qwdtt://`) или вручную; профили подключения
-- SOCKS5 + HTTP прокси с авторизацией через WireGuard userspace (gvisor netstack) — без прав администратора
-- **Системный прокси** — перенаправление системного HTTP/HTTPS-трафика (браузеры, Office) через туннель по правилам маршрутизации; Windows (WinINET) и macOS (networksetup)
-- **Маршрутизация по правилам** — встроенные правила и группы из geosite/geoip с политиками block / direct / proxy
-- **Системный трей** — сворачивание в трей вместо закрытия и при сворачивании окна
-- **Автовосстановление соединения** — перезапуск туннеля после выхода из сна и при смене сети
-- SSH-деплой `wdtt-server` на VPS с проверкой fingerprint
-- Автозагрузка WireGuard-конфига и пинг через туннель в статус-баре; перезапуск при «мёртвом» туннеле (таймаут всех воркеров) с кулдауном
-- Светлая / тёмная тема, переключатель аппаратного ускорения (GPU, Windows/WebView2)
-- Ручная капча VK решается в нативном окне (Windows — WebView2, macOS — WKWebView через darwinkit; на остальных ОС — заглушка)
-
-## Прокси
-
-### SOCKS5 и HTTP
-
-На вкладке **Прокси** настраиваются SOCKS5- и HTTP-прокси (по умолчанию `127.0.0.1:1080` и `127.0.0.1:1081`), при необходимости — с логином и паролем. Работают через userspace-стек gvisor, права администратора не требуются.
-
-### Системный прокси
-
-Чекбокс **Системный прокси** в шапке приложения. При включении поднимается отдельный HTTP-прокси на случайном порту (`127.0.0.1:<порт>`, без аутентификации) и прописывается в системных настройках: на Windows — WinINET (ветка `HKCU`), на macOS — для всех сетевых сервисов через `networksetup`.
-
-- Подчиняется тем же правилам маршрутизации: по умолчанию трафик идёт через туннель, правила могут направить его напрямую (`direct`) или заблокировать (`block`).
-- Для политики по умолчанию (`proxy`) требуется активный туннель — без него запросы отклоняются (502).
-- Права администратора не требуются.
-- При закрытии или аварийном завершении приложения настройки восстанавливаются автоматически.
-
-Соединения системного прокси видны во вкладке **Логи** → **Подключения**.
-
-## Маршрутизация по правилам
-
-Вкладка **Маршрутизация** направляет трафик по правилам (аналогично приложению Throne). Правила действуют для SOCKS5, HTTP и системного прокси. Каждому правилу задаётся политика:
-
-- **block** — заблокировать соединение (403 / отклонение SOCKS5)
-- **direct** — напрямую, в обход туннеля
-- **proxy** — через туннель (по умолчанию)
-
-Правила применяются сверху вниз — выигрывает первое совпадение.
-
-### Встроенные правила (без скачивания)
-
-Хранятся в конфиге и работают сразу:
-
-- `domain:<домен>` — точное совпадение (например `domain:example.com`)
-- `domain-suffix:<домен>` — домен и все поддомены (`domain-suffix:sobaka.com`)
-- `keyword:<текст>` — подстрока в домене (`keyword:youtube`)
-- `regex:<шаблон>` — регулярное выражение по домену (`regex:\.example\.com$`)
-- `cidr:<подсеть>` — IP-подсеть (`cidr:10.0.0.0/8`)
-- `ip:<адрес>` — конкретный IP (`ip:1.2.3.4`)
-
-### Правила из дата-файлов
-
-Правило `ruleset:<тип>-<группа>` ссылается на группу из скачанных дата-файлов:
-
-- `ruleset:geosite-category-ru` — домены группы `CATEGORY-RU` из geosite.dat
-- `ruleset:geoip-private` — подсети группы `PRIVATE` из geoip.dat
-
-Группа может быть любой из geosite.dat / geoip.dat. Префикс `ruleset:` можно не писать — он добавляется автоматически (для встроенных правил префикс обязателен).
-
-Дата-файлы скачиваются и кешируются из [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat) кнопкой **Обновить правила**. Парсер работает с бинарным protobuf-форматом (v2fly) без дополнительных зависимостей.
-
-Соединения показываются во вкладке **Логи** → **Подключения** в формате `→ хост:порт - приложение - [время, политика]`, где приложение определяется по процессу-владельцу (Windows/macOS), например `→ 8.8.8.8:2345 - chrome.exe - [10391ms, proxy]`. Если определить не удалось — `—`; заблокированные помечаются `[block]`.
-
-## Настройки
-
-Вкладка **Настройки**:
-
-- **Системный трей** — сворачивать в трей вместо закрытия и при сворачивании окна.
-- **Автовосстановление соединения** — перезапускать туннель после выхода из сна и при смене сети.
-- **Производительность** — аппаратное ускорение (GPU, Windows/WebView2). Отключение перекладывает отрисовку на CPU; изменение вступает в силу после перезапуска приложения.
-- **Импорт / Экспорт** — сохранение всех настроек в JSON-файл и восстановление из него. Импорт полностью заменяет текущую конфигурацию.
-
-## macOS
-
-Готовая сборка (`.app`) — на странице **Releases**.
-
-**Gatekeeper при первом запуске.** Скачанный `.app` помечается атрибутом карантина — macOS покажет «приложение повреждено» или заблокирует запуск. Перед первым запуском одно из двух:
+Нужны Go 1.26 и Bash. Для сборки этой альфы переключитесь на тег `v0.5.2` командой `git checkout v0.5.2`. Из корня репозитория подготовьте локальный слой и установите Wails для графической сборки.
 
 ```bash
-xattr -cr WinDTT.app
+bash .agent/local/go-client-local/apply.sh
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
 ```
 
-либо в Finder: правый клик по `WinDTT.app` → **Открыть** (не двойной клик) → подтвердить в диалоге.
+**Консольный транспорт.** В `go_client` выполните `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=readonly -o openwdtt-transport .`, подставив пару из матрицы CI. Для Windows используйте имя с `.exe`. Для NetBSD и DragonFly добавьте в команду сборки `-modfile="$(bash ../packaging/ports/wireguard-bsd.sh)"`. [Команды сборки транспорта](https://github.com/rolipayr15/openWDTT/blob/v0.5.2/.github/workflows/ports.yml)
 
-Сборка подписана ad-hoc (без Apple Developer ID) — полноценной нотаризации нет, предупреждение Gatekeeper это не убирает, только описанный выше шаг.
-
-**Системный прокси** работает и на macOS: при включении чекбокса web- и secure-прокси прописываются для всех сетевых сервисов через `/usr/sbin/networksetup` и восстанавливаются при выключении или закрытии приложения. Альтернативно можно прописать SOCKS5/HTTP вручную: System Settings → Network → выбрать сеть → Details → Proxies, либо через терминал:
+**Linux с GUI.** На Ubuntu установите `build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`. Используйте нативную машину целевой архитектуры. Из корня репозитория выполните:
 
 ```bash
-networksetup -setsocksfirewallproxy Wi-Fi 127.0.0.1 1080
+mkdir -p assets/server build/bin
+(cd go_client && CGO_ENABLED=0 go build -mod=readonly -o ../wdtt-client.exe .)
+(cd server_src && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -o ../assets/server/wdtt-server .)
+(cd systemvpn && CGO_ENABLED=0 go build -mod=readonly -tags with_gvisor -o ../build/bin/WinDTT-VPN .)
+wails build -platform "linux/$(go env GOARCH)" -tags webkit2_41 -o WinDTT
 ```
 
-Порты смотрите в UI приложения — они могут отличаться от значений по умолчанию.
+Для установки собранного пакета подготовьте отдельную папку с `build/bin/WinDTT`, `build/bin/WinDTT-VPN`, файлами из `packaging/linux` и копией `wdtt-client.exe` под именем `openwdtt-transport`.
 
-## Сборка
+**Windows с GUI.** Используйте Go для нужной архитектуры, Git Bash, Wails и WebView2. Соберите `go_client` в `wdtt-client.exe` и Linux x64 сервер в `assets/server/wdtt-server`, как выше. Соберите приложение командой `wails build -platform windows/amd64` или `wails build -platform windows/arm64`. Соберите помощник из `systemvpn` с `CGO_ENABLED=0 go build -mod=readonly -tags with_gvisor -o ../build/bin/WinDTT-VPN.exe .`. Положите оба EXE рядом.
 
-Требуется: Go 1.23+, [Wails CLI](https://wails.io/docs/gettingstarted/installation), GCC (MSYS2).
+**macOS.** Установите Xcode Command Line Tools через `xcode-select --install`. Для универсального GUI workflow собирает транспорт под обе архитектуры, объединяет через `lipo` в `wdtt-client.exe`, встраивает Linux x64 сервер и запускает `wails build -platform darwin/universal`. В этом теге доступны два консольных пакета. [Команды настольного CI](https://github.com/rolipayr15/openWDTT/blob/v0.5.2/.github/workflows/build.yml)
 
-```powershell
-# Windows (PowerShell)
-.\build.ps1
-# Результат: build\bin\WinDTT-v{версия}.exe
-```
+## Планы портирования
 
-Или вручную:
+| Семейство | Версии, устройства и архитектуры для исследования |
+| --- | --- |
+| Linux | Debian, Ubuntu, FurrOS, Arch, Fedora, openSUSE, Alpine, Gentoo, NixOS, Void, Slackware. x86, x64, ARMv6/v7, ARM64, RISC-V 64, PowerPC 64 LE, s390x, LoongArch 64, MIPS |
+| Мобильный Linux | postmarketOS, Ubuntu Touch, Mobian, PureOS, Droidian, Arch Linux ARM, Sailfish OS, Tizen. ARMv7 и ARM64 |
+| BSD | FreeBSD, OpenBSD, NetBSD, DragonFly BSD, MidnightBSD. x64 и ARM64 в первую очередь. x86, ARMv7, RISC-V, PowerPC, SPARC и MIPS по матрице каждой ОС |
+| Windows | 95/98/Me и NT 4.0–XP на x86, Vista/7/8/8.1 на x86 и x64, Windows RT 8/8.1 на ARM32, Windows 10/11 на доступных архитектурах. Старые системы потребуют отдельного клиента |
+| Android | От 1.0 до 17 с отдельными APK по версии и ABI. Для ранних систем цель — HTTP-прокси. С Android 4.0 доступен API VpnService. Целевые ABI — armeabi-v7a, arm64-v8a, x86 и x86_64 с учётом доступности ABI у конкретной версии |
+| Apple | macOS Intel и Apple Silicon, исторический Mac OS X PowerPC. iPhone OS, iOS и iPadOS на ARM32/ARM64 по поколениям, отдельные неподписанные сборки при доступном SDK |
+| Unix и другие настольные ОС | illumos, Solaris, AIX, Haiku, GNU Hurd, SerenityOS, Redox, QNX, OS/2 и ArcaOS, ReactOS, FreeDOS, AmigaOS, MorphOS, AROS, RISC OS, Plan 9 и 9front |
+| Устройства и современный Web | OpenWrt, ChromeOS, SteamOS, Fuchsia, Raspberry Pi OS, Synology DSM. WebAssembly для интерфейса с внешним транспортом |
+| Консоли | Xbox original (x86), Xbox 360 (PowerPC), PlayStation 3 (Cell/PowerPC), PS4 и PS5 (x64). Исследование доступных SDK и сетевых API для homebrew |
 
-```bash
-cd go_client && go mod tidy && go build -ldflags="-s -w" -o ../wdtt-client.exe . && cd ..
-cd server_src && GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o ../assets/server/wdtt-server . && cd ..
-go mod tidy && wails build -ldflags "-s -w"
-```
-
-CI собирает автоматически при изменении `AppVersion` в `app.go`.
-
-## Структура
-
-```
-wdtt-windows/
-├── app.go                  ← backend: туннель, деплой, конфиг
-├── proxy.go                ← SOCKS5 + HTTP прокси, WireGuard netstack
-├── ruleset_manager.go      ← маршрутизация по правилам (geosite/geoip)
-├── system_proxy.go         ← системный прокси: оркестрация и бэкап настроек
-├── syscall_windows.go      ← WinINET: реестр + InternetSetOption
-├── syscall_darwin.go       ← системный прокси на macOS (networksetup)
-├── syscall_unix.go         ← заглушки для кросс-компиляции
-├── wake.go                 ← автовосстановление после сна
-├── netwatch.go             ← автовосстановление при смене сети
-├── tray_windows.go /       ← системный трей (Windows / macOS / заглушка)
-│   tray_darwin.go /
-│   tray_stub.go
-├── captcha_interceptor.go  ← перехват ручной капчи VK
-├── captcha_webview_*.go    ← нативное окно капчи (WebView2 / WKWebView)
-├── main.go                 ← точка входа, go:embed
-├── build.ps1               ← скрипт сборки (Windows)
-├── .github/workflows/      ← CI: build.yml, sync.yml
-├── tools/icon/             ← генератор иконки
-├── go_client/              ← движок (автосинк)
-├── server_src/             ← серверная часть (автосинк)
-└── frontend/               ← HTML + CSS + JS
-```
-
-## Зависимости
-
-| Пакет | Назначение |
-|-------|-----------|
-| `github.com/wailsapp/wails/v2` | GUI framework |
-| `golang.org/x/crypto/ssh` | SSH-деплой |
-| `golang.org/x/sys/windows/registry` | Системный прокси |
-| `golang.zx2c4.com/wireguard` | WireGuard userspace |
-| `gvisor.dev/gvisor` | Userspace TCP/IP стек |
-| `github.com/jchv/go-webview2` | Нативное окно WebView2 для капчи VK (Windows) |
-| `github.com/progrium/darwinkit` | Нативное окно WKWebView для капчи VK (macOS) |
-
-## Лицензия
-
-GPL-3.0
+Официальные матрицы платформ и ABI помогают сверять доступность архитектур. [Debian Ports](https://www.debian.org/ports/) · [NetBSD Ports](https://wiki.netbsd.org/ports/) · [OpenBSD Platforms](https://www.openbsd.org/plat.html) · [Android ABI](https://developer.android.com/ndk/guides/abis) · [VpnService](https://developer.android.com/reference/android/net/VpnService)
