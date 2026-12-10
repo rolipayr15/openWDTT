@@ -12,7 +12,8 @@ func TestResolveTunnelTransport(t *testing.T) {
 		{"example.test:56002", "dtls", "dtls"},
 		{"example.test:57002", "direct", "direct"},
 		{"example.test", "auto", "dtls"},
-		{"example.test:56003", "raw", ""},
+		{"example.test:56003", "raw", "raw"},
+		{"example.test:56003", "unknown", ""},
 	}
 	for _, tc := range tests {
 		mode, ok := resolveTunnelTransport(tc.peer, tc.selected)
