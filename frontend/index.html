@@ -45,9 +45,9 @@
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
         <span class="tab-label">WireGuard</span>
       </button>
-      <button class="tab" data-tab="deploy" aria-label="Вкладка деплой">
+      <button class="tab" data-tab="deploy" aria-label="Вкладка развёртывания">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
-        <span class="tab-label">Deploy</span>
+        <span class="tab-label">Сервер</span>
       </button>
       <button class="tab" data-tab="settings" aria-label="Вкладка настройки">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -73,9 +73,6 @@
     <!-- Header -->
     <header class="app-header">
       <div class="header-left">
-        <button class="icon-btn collapse-btn" onclick="toggleSidebar()" title="Свернуть меню" aria-label="Свернуть меню">
-          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-        </button>
         <div class="header-title-wrap">
           <h1 class="header-title" id="header-title">Подключение</h1>
           <span class="header-subtitle" id="header-subtitle">Настройка туннеля WireGuard over VK TURN</span>
@@ -103,6 +100,31 @@
 
       <!-- Подключение -->
       <section id="tab-connect" class="tab-panel active">
+        <div class="card connection-hero">
+          <div class="btn-row">
+            <button id="btn-connect" class="btn btn-connect" onclick="connect()" aria-label="Подключить туннель">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-14 9V3z"/></svg>
+              <span class="btn-label">Подключить</span>
+            </button>
+            <button id="btn-pause" class="btn btn-pause" onclick="pauseResume()" disabled aria-label="Пауза/продолжить туннель">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              <span class="btn-label">Пауза</span>
+            </button>
+            <button id="btn-stop" class="btn btn-stop" onclick="stop()" disabled aria-label="Остановить туннель">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+              <span class="btn-label">Стоп</span>
+            </button>
+          </div>
+            <div class="field-row">
+              <label for="obfs-mode">Маскировка трафика</label>
+              <select id="obfs-mode" class="sel">
+                <option value="audio">Голос</option>
+                <option value="video">Видео</option>
+                <option value="unified">Голос + видео</option>
+              </select>
+            </div>
+        </div>
+
         <div class="card">
           <div class="card-title">Быстрая вставка wdtt:// или qwdtt:// ссылки</div>
           <div class="row-flex">
@@ -134,7 +156,7 @@
             </div>
           </div>
           <div class="fields">
-            <div class="field-row">
+            <div class="field-row" id="vk-link-field">
               <label>VK хеш <span class="flag">(-vk)</span></label>
               <div class="field-inp">
                 <div id="vk-list" class="vk-list">
@@ -186,7 +208,8 @@
             </div>
             <div class="field-row">
               <label>Вход в VK</label>
-              <select id="captcha-mode" class="sel">
+              <select id="captcha-mode" class="sel" onchange="syncVKMode()">
+                <option value="teams">VK Teams</option>
                 <option value="auto">Анонимно (auto)</option>
                 <option value="account">Аккаунт VK (Windows)</option>
                 <option value="rjs">rjs</option>
@@ -201,32 +224,13 @@
                 <option value="direct">WireGuard Direct (без DTLS)</option>
               </select>
             </div>
-            <div class="field-row">
-              <label>Маскировка <span class="flag">(-obfs)</span></label>
-              <select id="obfs-mode" class="sel">
-                <option value="audio">audio (по умолчанию)</option>
-                <option value="video">video</option>
-              </select>
-            </div>
+
             </div>
           </div>
 
           <div id="bin-status" class="bin-status"></div>
 
-          <div class="btn-row">
-            <button id="btn-connect" class="btn btn-connect" onclick="connect()" aria-label="Подключить туннель">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-14 9V3z"/></svg>
-              <span class="btn-label">Подключить</span>
-            </button>
-            <button id="btn-pause" class="btn btn-pause" onclick="pauseResume()" disabled aria-label="Пауза/продолжить туннель">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-              <span class="btn-label">Пауза</span>
-            </button>
-            <button id="btn-stop" class="btn btn-stop" onclick="stop()" disabled aria-label="Остановить туннель">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
-              <span class="btn-label">Стоп</span>
-            </button>
-          </div>
+
         </div>
 
         <div id="captcha-panel" class="card card--mt" style="display:none">
@@ -539,6 +543,14 @@ PersistentKeepalive = 25
 
       <!-- Настройки -->
       <section id="tab-settings" class="tab-panel hidden">
+        <div class="card" id="vk-account-settings" hidden>
+          <div class="card-title">Аккаунт VK</div>
+          <div class="row-flex">
+            <span id="vk-account-name">Войдите через режим «Аккаунт VK»</span>
+            <button type="button" class="btn" onclick="signOutVK()">Выйти из VK</button>
+          </div>
+        </div>
+
         <div class="card">
           <h3 class="settings-title">Системный трей</h3>
           <label class="tray-option" title="При закрытии окна программа продолжит работать в системном трее">

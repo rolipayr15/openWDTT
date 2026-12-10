@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"golang.org/x/sys/windows"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,6 +16,29 @@ import (
 
 	webview2 "github.com/jchv/go-webview2"
 )
+
+func vkAccountProfilePath() (string, error) {
+	root, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
+	if err != nil {
+		return "", errors.New("каталог профиля Windows недоступен")
+	}
+	return filepath.Join(root, "WinDTT", "webview2_vk_account"), nil
+}
+
+func clearVKAccountSession() error {
+	if !vkAccountWindow.TryLock() {
+		return errors.New("закройте окно входа VK и повторите выход")
+	}
+	defer vkAccountWindow.Unlock()
+	path, err := vkAccountProfilePath()
+	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(path); err != nil {
+		return errors.New("не удалось удалить локальную сессию VK. Закройте окно входа и повторите")
+	}
+	return nil
+}
 
 const vkAccountSupported = true
 
@@ -51,7 +75,7 @@ func openVKAccountWebView(ctx context.Context) (vkWebToken, error) {
 	if err := ctx.Err(); err != nil {
 		return vkWebToken{}, errors.New("истекло время ожидания входа в VK")
 	}
-	localAppData, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
+	profilePath, err := vkAccountProfilePath()
 	if err != nil {
 		return vkWebToken{}, errors.New("каталог профиля Windows недоступен")
 	}
@@ -66,7 +90,7 @@ func openVKAccountWebView(ctx context.Context) (vkWebToken, error) {
 	nonce := hex.EncodeToString(nonceBytes[:])
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true,
-		DataPath:  filepath.Join(localAppData, "WinDTT", "webview2_vk_account"),
+		DataPath:  profilePath,
 		WindowOptions: webview2.WindowOptions{
 			Title: "WinDTT — вход в аккаунт VK", Width: 550, Height: 730, Center: true,
 		},

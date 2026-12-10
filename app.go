@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.4.2"
+const AppVersion = "0.5.0"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1154,6 +1154,10 @@ func (a *App) TunnelStart(
 		}
 	}
 	accountMode := captchaMode == "account"
+	teamsMode := captchaMode == "teams"
+	if !teamsMode && strings.TrimSpace(vk) == "" {
+		return "Введите ссылку на звонок VK или выберите VK Teams."
+	}
 	if accountMode && !vkAccountSupported {
 		return "Вход в аккаунт VK доступен в Windows"
 	}
@@ -1179,7 +1183,7 @@ func (a *App) TunnelStart(
 	a.activeWorkers = 0
 
 	engineCaptchaMode := captchaMode
-	if accountMode {
+	if accountMode || teamsMode {
 		engineCaptchaMode = "auto"
 	}
 	args := []string{
@@ -1193,6 +1197,17 @@ func (a *App) TunnelStart(
 	}
 	if accountMode {
 		args = append(args, "-vk-auth", "account")
+	}
+	if teamsMode {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return "Не удалось открыть каталог кэша VK Teams."
+		}
+		cache = filepath.Join(cache, "WinDTT")
+		if err := os.MkdirAll(cache, 0700); err != nil {
+			return "Не удалось создать каталог кэша VK Teams."
+		}
+		args = append(args, "-vk-auth", "teams", "-teams-cache", filepath.Join(cache, "teams-turn.json"))
 	}
 	if mode == "direct" {
 		args = append(args, "-notls")
@@ -1270,6 +1285,7 @@ func (a *App) TunnelStart(
 	accountCtx, cancelAccount := context.WithCancel(context.Background())
 	if accountMode {
 		session := newVKAccountSession(deviceID)
+		session.accountChanged = func(name string) { runtime.EventsEmit(a.ctx, "vk:account", name) }
 		handleVKRequest = func(link string) {
 			go session.respond(accountCtx, link, func(line string) {
 				a.tunnelMu.Lock()

@@ -138,6 +138,8 @@ function setBusy(btn, busy, busyText) {
 window.addEventListener('load', async () => {
   initTheme().catch(e => console.error('initTheme:', e));
 
+  syncVKMode();
+
   // Вкладки — не зависят от бэкенда.
   document.querySelectorAll('.tab').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -148,6 +150,7 @@ window.addEventListener('load', async () => {
   window.runtime.EventsOn('log', onLog);
   window.runtime.EventsOn('tunnel:status', onTunnelStatus);
   window.runtime.EventsOn('tunnel:workers', onWorkers);
+  window.runtime.EventsOn('vk:account', name => { document.getElementById('vk-account-name').textContent = name; });
   window.runtime.EventsOn('tunnel:captcha', onCaptcha);
   window.runtime.EventsOn('tunnel:captcha:done', onCaptchaDone);
   window.runtime.EventsOn('socks:status', onSocksStatus);
@@ -201,6 +204,12 @@ window.addEventListener('load', async () => {
       });
     }
   } catch (e) { console.error('WindowsVPNSupported:', e); }
+
+  try {
+    const supported = await window.go.main.App.VKAccountSupported();
+    document.getElementById('vk-account-settings').hidden = !supported;
+    document.querySelector('#captcha-mode option[value="account"]').disabled = !supported;
+  } catch (e) { console.error('VKAccountSupported:', e); }
 
   // Загружаем конфиг и заполняем поля
   try {
@@ -437,8 +446,9 @@ function applyProfile(p) {
     if (!el) return;
     el.value = v || '';
   };
-  setOpt('captcha-mode', p.captcha_mode);
-  setOpt('obfs-mode', p.obfs_mode);
+  setOpt('captcha-mode', p.captcha_mode || (p.vk ? 'auto' : 'teams'));
+  syncVKMode();
+  setOpt('obfs-mode', p.obfs_mode || DEFAULTS.obfs);
   setOpt('tunnel-transport', p.transport || 'auto');
 }
 
@@ -447,7 +457,9 @@ function clearForm() {
   setVkHashes('');
   const direct = (id) => { const el = document.getElementById(id); if (el) el.value = ''; };
   direct('srv'); direct('sec'); direct('n-workers'); direct('listen');
-  direct('captcha-mode'); direct('obfs-mode');
+  document.getElementById('captcha-mode').value = DEFAULTS.captcha;
+  document.getElementById('obfs-mode').value = DEFAULTS.obfs;
+  syncVKMode();
   document.getElementById('tunnel-transport').value = 'auto';
 }
 
@@ -700,6 +712,8 @@ async function parseWdtt() {
   if (r.ok) {
     setVal('srv', r.server);
     setVkHashes(r.hash);
+    document.getElementById('captcha-mode').value = r.hash ? 'auto' : 'teams';
+    syncVKMode();
     setVal('sec', r.secret);
     log('wdtt:// → ' + r.server, 'success');
   } else {
@@ -726,7 +740,7 @@ async function importQwdtt(link) {
     sec: r.secret,
     n: r.workers,
     listen: r.listen,
-    captcha_mode: 'auto',
+    captcha_mode: r.hashes ? 'auto' : 'teams',
     obfs_mode: 'audio',
   };
   await window.go.main.App.SaveProfile(p);
@@ -745,6 +759,19 @@ async function importQwdtt(link) {
 
 // ── Туннель ────────────────────────────────────────────────────────────────────
 
+async function signOutVK() {
+  const err = await window.go.main.App.SignOutVK();
+  if (err) {
+    showToast(err, 'error');
+    return;
+  }
+  document.getElementById('vk-account-name').textContent = 'Сессия VK удалена';
+}
+
+function syncVKMode() {
+  document.getElementById('vk-link-field').hidden = getVal('captcha-mode') === 'teams';
+}
+
 async function connect() {
   const vk  = getVkHashes();
   const srv = getVal('srv').trim();
@@ -754,7 +781,7 @@ async function connect() {
   const cm  = document.getElementById('captcha-mode').value;
   const om  = document.getElementById('obfs-mode')?.value || DEFAULTS.obfs;
 
-  if (!vk)  { log('Введите VK хеш!',    'error'); return; }
+  if (!vk && cm !== 'teams')  { log('Введите VK хеш!',    'error'); return; }
   if (!srv) { log('Введите адрес VPS!', 'error'); return; }
   if (!sec) { log('Введите Secret!',    'error'); return; }
 

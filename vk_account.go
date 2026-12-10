@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,14 +36,16 @@ type vkWebToken struct {
 }
 
 type vkAccountSession struct {
-	mu          sync.Mutex
-	client      *http.Client
-	getToken    func(context.Context) (vkWebToken, error)
-	token       vkWebToken
-	expires     time.Time
-	loginFailed bool
-	retryAfter  map[string]time.Time
-	deviceID    string
+	mu               sync.Mutex
+	client           *http.Client
+	getToken         func(context.Context) (vkWebToken, error)
+	token            vkWebToken
+	expires          time.Time
+	loginFailed      bool
+	retryAfter       map[string]time.Time
+	deviceID         string
+	accountChanged   func(string)
+	profileRequested bool
 }
 
 func (s *vkAccountSession) credentials(ctx context.Context, link string) (vkTurnCredentials, error) {
@@ -61,6 +64,38 @@ func (s *vkAccountSession) credentials(ctx context.Context, link string) (vkTurn
 		s.token = vkWebToken{}
 	}
 	return vkTurnCredentials{}, errVKSessionExpired
+}
+
+func (a *App) VKAccountSupported() bool { return vkAccountSupported }
+
+func (a *App) SignOutVK() string {
+	a.tunnelMu.Lock()
+	defer a.tunnelMu.Unlock()
+	if a.tunnelRunning {
+		return "Остановите подключение перед выходом из VK."
+	}
+	if err := clearVKAccountSession(); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func (s *vkAccountSession) reportAccount(ctx context.Context, token vkWebToken) {
+	var profile struct {
+		Response []struct {
+			ID    int64  `json:"id"`
+			First string `json:"first_name"`
+			Last  string `json:"last_name"`
+		} `json:"response"`
+	}
+	if err := postVKForm(ctx, s.client, "https://api.vk.ru/method/users.get?v=5.275", token.userAgent,
+		url.Values{"access_token": {token.value}}, &profile); err != nil || len(profile.Response) == 0 || ctx.Err() != nil {
+		return
+	}
+	user := profile.Response[0]
+	if user.ID > 0 {
+		s.accountChanged(strings.TrimSpace(user.First+" "+user.Last) + " · ID " + strconv.FormatInt(user.ID, 10))
+	}
 }
 
 func vkOKEndpoint(base string) string {
@@ -222,4 +257,8 @@ func (s *vkAccountSession) respond(ctx context.Context, link string, send func(s
 	}
 	delete(s.retryAfter, link)
 	send(vkTurnResponse(link, creds))
+	if s.accountChanged != nil && !s.profileRequested {
+		s.profileRequested = true
+		go s.reportAccount(ctx, s.token)
+	}
 }
