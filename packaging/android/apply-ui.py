@@ -5,9 +5,12 @@ import shutil
 source = Path(sys.argv[1])
 kotlin = source / "app/src/main/java/com/wdtt/client"
 activity = kotlin / "MainActivity.kt"
-text = activity.read_text().replace("import androidx.compose.foundation.background", "import androidx.compose.foundation.background
+text = activity.read_text().replace(
+    "import androidx.compose.foundation.background",
+    """import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll")
+import androidx.compose.foundation.verticalScroll""",
+)
 start = text.index("@OptIn(ExperimentalMaterial3Api::class)\n@Composable\nfun MainScreen(")
 end = text.index('@SuppressLint("UnusedBoxWithConstraintsScope")', start)
 activity.write_text(text[:start] + Path(__file__).with_name("OpenWDTTScreen.kt").read_text() + text[end:])
