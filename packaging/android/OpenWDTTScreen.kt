@@ -31,16 +31,16 @@ fun MainScreen(
     }
 
     Scaffold(
-        containerColor = Color(0xFF101A20),
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             Column(
                 modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("openWDTT", Modifier.weight(1f), color = Color(0xFFE8F5F1),
+                    Text("openWDTT", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { page = "settings" }) { Text("Настройки", color = Color(0xFF87DFCC)) }
+                    TextButton(onClick = { page = "settings" }) { Text("Настройки", color = MaterialTheme.colorScheme.primary) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tabs.forEach { (id, label) ->
@@ -52,46 +52,25 @@ fun MainScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (page) {
-                "profiles" -> ProfilesTab(
-                    onProfileApplied = { page = "connection" },
-                    importFileUri = pendingImport,
-                    onImportHandled = { MainActivity.pendingFileUri.value = null },
-                    requestCreateProfile = false,
-                    onCreateProfileHandled = {},
-                )
-                "logs" -> LogsTab()
-                "servers" -> ServersTab()
-                "exceptions" -> ExceptionsTab()
-                "settings" -> Column {
-                    Row {
-                        TextButton(onClick = { page = "servers" }) { Text("Серверы") }
-                        TextButton(onClick = { page = "exceptions" }) { Text("Исключения") }
-                    }
-                    SettingsTab(
-                        themeMode = themeMode,
-                        onThemeChange = onThemeChange,
-                        isDynamicColor = isDynamicColor,
-                        onDynamicColorChange = onDynamicColorChange,
-                        currentPalette = currentPalette,
-                        onPaletteChange = onPaletteChange,
-                        onConnectRequested = { page = "connection" },
-                        onOpenProfiles = { page = "profiles" },
-                    )
-                }
+                "profiles" -> OpenProfiles(pendingImport, { MainActivity.pendingFileUri.value = null }, { page = "connection" })
+                "logs" -> OpenLogs()
+                "routes" -> OpenRoutes(settingsStore)
+                "settings" -> OpenSettings(settingsStore, themeMode, onThemeChange, isDynamicColor,
+                    onDynamicColorChange, { page = "routes" })
                 else -> Column(
                     Modifier.fillMaxSize().navigationBarsPadding().padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Surface(color = Color(0xFF1E3238), shape = RoundedCornerShape(18.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(18.dp)) {
                         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             val status = when {
                                 connecting -> "Устанавливаем соединение"
                                 running -> "Туннель запущен"
                                 else -> "Отключено"
                             }
-                            Text(status, color = Color(0xFFE8F5F1), style = MaterialTheme.typography.titleLarge)
-                            Text(peer.ifBlank { "Выберите или импортируйте профиль" }, color = Color(0xFFB4C9CA))
-                            if (running) Text(stats, color = Color(0xFFB4C9CA))
+                            Text(status, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge)
+                            Text(peer.ifBlank { "Выберите или импортируйте профиль" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (running) Text(stats, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(selected = raw, enabled = !busy, onClick = {
                                     scope.launch { settingsStore.saveConnectionMode(SettingsStore.CONNECTION_MODE_RAWTUN) }
@@ -102,7 +81,7 @@ fun MainScreen(
                             }
                             Button(
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF87DFCC), contentColor = Color(0xFF102522)),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                                 onClick = {
                                     if (busy) TunnelControl.stop(context)
                                     else if (peer.isBlank()) page = "profiles"
@@ -113,9 +92,9 @@ fun MainScreen(
                             ) { Text(if (busy) "Остановить" else if (peer.isBlank()) "Открыть профили" else "Подключить") }
                         }
                     }
-                    error?.let { Text(it, color = Color(0xFFFFB4AB)) }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (running) {
-                        Text("Статистика транспорта не подтверждает доступ к сайтам.", color = Color(0xFFB4C9CA))
+                        Text("Статистика транспорта не подтверждает доступ к сайтам.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

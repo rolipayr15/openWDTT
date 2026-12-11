@@ -2,7 +2,7 @@ name: Build openWDTT Android openWDTT interface APK
 on:
   push:
     branches: [fix/vk-account-windows]
-    paths: [.github/workflows/test-tag-057-android-ui.yml, packaging/android/**]
+    paths: [.github/workflows/test-tag-057-android-ui.yml]
 permissions:
   contents: read
 jobs:
