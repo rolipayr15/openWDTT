@@ -1,0 +1,82 @@
+name: Build openWDTT Android openWDTT interface APK
+on:
+  push:
+    branches: [fix/vk-account-windows]
+    paths: [.github/workflows/test-tag-057-android-ui.yml, packaging/android/**]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          path: android-source
+          repository: SpaceNeuroX/proxy-turn-vk-android
+          ref: 81179e5476d5a761872479383e82a7404f64beb0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Build standalone non-debuggable ARM64 APK
+        working-directory: android-source
+        run: |
+          python3 ../packaging/android/apply-ui.py .
+          sed -i 's/applicationId = "net.qwdtt.client"/applicationId = "net.openwdtt.mobile"/; s/versionName = "1.5.1"/versionName = "0.5.7"/; s/versionCode = 46/versionCode = 48/; s/isEnable = true/isEnable = false/; /minSdk = 28/a\        ndk { abiFilters.add("arm64-v8a") }' app/build.gradle.kts
+          sed -i 's/android:label="qWDTT/android:label="openWDTT/g' app/src/main/AndroidManifest.xml
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a --no-daemon
+          mkdir android-assets
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key="$RUNNER_TEMP/openwdtt-android.p12"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          keytool -genkeypair -storetype PKCS12 -keystore "$key" -storepass "$password" -alias openwdtt -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=openWDTT Android Test"
+          apk=openWDTT-v0.5.7-android17-arm64-v8a-ui2.apk
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-pass "pass:$password" --out "android-assets/$apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose "android-assets/$apk"
+          "$tools/zipalign" -c -P 16 4 "android-assets/$apk"
+          badging=$("$tools/aapt" dump badging "android-assets/$apk")
+          grep -q "package: name='net.openwdtt.mobile'" <<<"$badging"
+          grep -Eq "^native-code: 'arm64-v8a' *$" <<<"$badging"
+          ! grep -Eq "^application-debuggable|^split=" <<<"$badging"
+          unzip -l "android-assets/$apk" lib/arm64-v8a/libclient.so
+          (cd android-assets && sha256sum "$apk" > SHA256SUMS-android17-arm64-ui2.txt)
+      - uses: actions/upload-artifact@v5
+        with:
+          name: openWDTT-v0.5.7-android17-arm64-standalone
+          path: android-source/android-assets/
+          if-no-files-found: error
+  attach:
+    needs: apk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: openWDTT-v0.5.7-android17-arm64-standalone
+          path: android-assets
+      - name: Attach the standalone package to the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd android-assets
+          sha256sum -c SHA256SUMS-android17-arm64-ui2.txt
+          gh release upload v0.5.7 --repo "$GITHUB_REPOSITORY" ./*.apk SHA256SUMS-android17-arm64-ui2.txt
