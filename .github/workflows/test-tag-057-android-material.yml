@@ -1,8 +1,8 @@
 name: Build openWDTT Android openWDTT interface APK
 on:
   push:
-    branches: [fix/vk-account-windows]
-    paths: [.github/workflows/test-tag-057-android-material.yml, packaging/android/**]
+    branches: [archive/android-material-v057]
+    paths: [.github/workflows/test-tag-057-android-material.yml]
 permissions:
   contents: read
 jobs:

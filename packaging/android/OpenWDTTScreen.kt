@@ -38,9 +38,14 @@ fun MainScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.openwdtt_mark),
+                        contentDescription = null,
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Text("openWDTT", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { page = "settings" }) { Text("Настройки", color = MaterialTheme.colorScheme.primary) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tabs.forEach { (id, label) ->
@@ -54,11 +59,8 @@ fun MainScreen(
             when (page) {
                 "profiles" -> OpenProfiles(pendingImport, { MainActivity.pendingFileUri.value = null }, { page = "connection" })
                 "logs" -> OpenLogs()
-                "routes" -> OpenRoutes(settingsStore)
-                "settings" -> OpenSettings(settingsStore, themeMode, onThemeChange, isDynamicColor,
-                    onDynamicColorChange, { page = "routes" })
                 else -> Column(
-                    Modifier.fillMaxSize().navigationBarsPadding().padding(20.dp),
+                    Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(18.dp)) {
@@ -96,6 +98,8 @@ fun MainScreen(
                     if (running) {
                         Text("Статистика транспорта не подтверждает доступ к сайтам.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    OpenSettings(settingsStore, themeMode, onThemeChange, isDynamicColor, onDynamicColorChange)
+                    OpenRoutes(settingsStore)
                 }
             }
         }

@@ -52,7 +52,7 @@ private fun Edit(label: String, saved: String, secret: Boolean = false, save: (S
 @Composable
 fun OpenSettings(
     store: SettingsStore, theme: String, changeTheme: (String) -> Unit,
-    dynamic: Boolean, changeDynamic: (Boolean) -> Unit, routes: () -> Unit,
+    dynamic: Boolean, changeDynamic: (Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val turn by store.turnTransport.collectAsStateWithLifecycle(initialValue = "udp")
@@ -64,51 +64,44 @@ fun OpenSettings(
     val manual by store.manualPortsEnabled.collectAsStateWithLifecycle(initialValue = false)
     val password by store.connectionPassword.collectAsStateWithLifecycle(initialValue = "")
     val hashes by store.globalVkHashes.collectAsStateWithLifecycle(initialValue = "")
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Panel("Подключение") {
-                Choice("Ретранслятор", turn, listOf("udp" to "TURN UDP", "tcp" to "TURN TCP")) { scope.launch { store.saveTurnTransport(it) } }
-                Edit("Свои адреса TURN", turnHosts) { scope.launch { store.saveTurnHosts(it) } }
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Свои порты", Modifier.weight(1f))
-                    Switch(manual, onCheckedChange = { scope.launch { store.saveManualPortsEnabled(it) } })
-                }
-                if (manual) {
-                    var value by remember(rawPort) { mutableStateOf(rawPort.toString()) }
-                    val port = value.toIntOrNull()?.takeIf { it in 1..65535 }
-                    OutlinedTextField(value, { value = it }, label = { Text("Порт RAW") }, isError = port == null, singleLine = true)
-                    TextButton(onClick = { port?.let { scope.launch { store.saveServerRawPort(it) } } }, enabled = port != null && port != rawPort) {
-                        Text("Сохранить порт")
-                    }
-                }
-                Button(onClick = routes) { Text("Маршрутизация") }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Panel("Подключение") {
+            Choice("Ретранслятор", turn, listOf("udp" to "TURN UDP", "tcp" to "TURN TCP")) { scope.launch { store.saveTurnTransport(it) } }
+            Edit("Свои адреса TURN", turnHosts) { scope.launch { store.saveTurnHosts(it) } }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Свои порты", Modifier.weight(1f))
+                Switch(manual, onCheckedChange = { scope.launch { store.saveManualPortsEnabled(it) } })
             }
-        }
-        item {
-            Panel("Вход и трафик") {
-                Choice("Доступ к TURN", auth, listOf("teams" to "VK Teams", "anonymous" to "Ссылки VK", "account" to "Аккаунт VK")) {
-                    scope.launch { store.saveVkAuthMode(it) }
-                }
-                Edit("Ссылки VK по умолчанию", hashes) { scope.launch { store.saveGlobalVkHashes(it) } }
-                Edit("Ключ подключения", password, secret = true) { scope.launch { store.saveConnectionPassword(it) } }
-                Choice("Маскировка", obfs, listOf("audio" to "Аудио", "video" to "Видео", "unified" to "Микс")) {
-                    scope.launch { store.saveObfsMode(it) }
-                }
-                Choice("DNS для VK", dns, listOf("operator" to "Сеть", "yandex" to "Яндекс", "cloudflare" to "Cloudflare", "google" to "Google")) {
-                    scope.launch { store.saveGoDns(it) }
+            if (manual) {
+                var value by remember(rawPort) { mutableStateOf(rawPort.toString()) }
+                val port = value.toIntOrNull()?.takeIf { it in 1..65535 }
+                OutlinedTextField(value, { value = it }, label = { Text("Порт RAW") }, isError = port == null, singleLine = true)
+                TextButton(onClick = { port?.let { scope.launch { store.saveServerRawPort(it) } } }, enabled = port != null && port != rawPort) {
+                    Text("Сохранить порт")
                 }
             }
         }
-        item {
-            Panel("Внешний вид") {
-                Choice("Тема", theme, listOf("system" to "Системная", "light" to "Светлая", "dark" to "Тёмная"), changeTheme)
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Цвета Android", Modifier.weight(1f))
-                    Switch(dynamic, onCheckedChange = changeDynamic)
-                }
+        Panel("Вход и трафик") {
+            Choice("Доступ к TURN", auth, listOf("teams" to "VK Teams", "anonymous" to "Ссылки VK", "account" to "Аккаунт VK")) {
+                scope.launch { store.saveVkAuthMode(it) }
+            }
+            Edit("Ссылки VK по умолчанию", hashes) { scope.launch { store.saveGlobalVkHashes(it) } }
+            Edit("Ключ подключения", password, secret = true) { scope.launch { store.saveConnectionPassword(it) } }
+            Choice("Маскировка", obfs, listOf("audio" to "Аудио", "video" to "Видео", "unified" to "Микс")) {
+                scope.launch { store.saveObfsMode(it) }
+            }
+            Choice("DNS для VK", dns, listOf("operator" to "Сеть", "yandex" to "Яндекс", "cloudflare" to "Cloudflare", "google" to "Google")) {
+                scope.launch { store.saveGoDns(it) }
             }
         }
-        item { Panel("О приложении") { Text("openWDTT · BardOwOeSaLo/r15") } }
+        Panel("Внешний вид") {
+            Choice("Тема", theme, listOf("system" to "Системная", "light" to "Светлая", "dark" to "Тёмная"), changeTheme)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Цвета Android", Modifier.weight(1f))
+                Switch(dynamic, onCheckedChange = changeDynamic)
+            }
+        }
+        Panel("О приложении") { Text("openWDTT · BardOwOeSaLo/r15") }
     }
 }
 
@@ -118,17 +111,15 @@ fun OpenRoutes(store: SettingsStore) {
     val apps by store.excludedApps.collectAsStateWithLifecycle(initialValue = "")
     val routes by store.bypassRoutes.collectAsStateWithLifecycle(initialValue = "")
     val whitelist by store.isWhitelist.collectAsStateWithLifecycle(initialValue = false)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Panel("Маршрутизация приложений") {
-                Choice("Правило VPN", if (whitelist) "include" else "exclude",
-                    listOf("exclude" to "Обход для указанных приложений", "include" to "VPN только для указанных приложений")) {
-                    scope.launch { store.saveExceptionsMode(it == "include") }
-                }
-                Edit("Имена пакетов через запятую", apps) { scope.launch { store.saveExcludedApps(it) } }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Panel("Маршрутизация приложений") {
+            Choice("Правило VPN", if (whitelist) "include" else "exclude",
+                listOf("exclude" to "Обход для указанных приложений", "include" to "VPN только для указанных приложений")) {
+                scope.launch { store.saveExceptionsMode(it == "include") }
             }
+            Edit("Имена пакетов через запятую", apps) { scope.launch { store.saveExcludedApps(it) } }
         }
-        item { Panel("Адреса обхода") { Edit("Адреса и сети", routes) { scope.launch { store.saveBypassRoutes(it) } } } }
+        Panel("Адреса обхода") { Edit("Адреса и сети", routes) { scope.launch { store.saveBypassRoutes(it) } } }
     }
 }
 
