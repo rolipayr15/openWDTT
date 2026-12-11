@@ -1,0 +1,23 @@
+name: Attach verified v0.5.3 test packages
+on:
+  push:
+    branches: [fix/vk-account-windows]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  packages:
+    if: github.event.head_commit.message == 'Refresh v0.5.3 checksums'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Refresh checksums for renamed packages
+        run: |
+          set -o pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.5.3" \
+            --jq '.assets[] | select(.name != "SHA256SUMS.txt") | [.digest, .name] | @tsv' |
+            awk -F '\t' '$1 ~ /^sha256:/ {print substr($1, 8) "  " $2}' > SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 19
+          test "$(grep -c '  openWDTT-v0.5.3-' SHA256SUMS.txt)" -eq 4
+          gh release upload v0.5.3 --repo "$GITHUB_REPOSITORY" SHA256SUMS.txt --clobber

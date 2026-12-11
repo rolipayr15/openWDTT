@@ -1,0 +1,58 @@
+name: openWDTT transport ports
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        target: [linux/386, linux/amd64, linux/arm, linux/arm64, linux/riscv64, windows/386, windows/amd64, windows/arm64, darwin/amd64, darwin/arm64, freebsd/amd64, freebsd/arm64, openbsd/amd64, netbsd/amd64, dragonfly/amd64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: go_client/go.sum
+      - run: bash .agent/local/go-client-local/apply.sh
+      - working-directory: go_client
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          export GOOS=${TARGET%/*} GOARCH=${TARGET#*/} CGO_ENABLED=0
+          name=openwdtt-transport
+          if [[ $GOOS == windows ]]; then name+=.exe; fi
+          mkdir -p ../port
+          options=()
+          case "$GOOS" in
+            netbsd|dragonfly) options+=("-modfile=$(bash ../packaging/ports/wireguard-bsd.sh)") ;;
+          esac
+          go build "${options[@]}" -mod=readonly -trimpath -ldflags="-s -w" -o "../port/$name" .
+          printf '{"api":1,"kind":"transport","executable":"%s"}\n' "$name" > ../port/transport.OWDTT
+          tar -czf "../openWDTT-transport-$GOOS-$GOARCH.tar.gz" -C ../port .
+          echo "PORT=$GOOS-$GOARCH" >> "$GITHUB_ENV"
+      - name: Run Linux transport help
+        if: startsWith(matrix.target, 'linux/')
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          tar -xzf "openWDTT-transport-linux-${TARGET#*/}.tar.gz" -C "$RUNNER_TEMP"
+          runner=()
+          case "$TARGET" in
+            linux/386) runner=(qemu-i386) ;;
+            linux/arm) runner=(qemu-arm) ;;
+            linux/arm64) runner=(qemu-aarch64) ;;
+            linux/riscv64) runner=(qemu-riscv64) ;;
+          esac
+          if (( ${#runner[@]} )); then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends qemu-user
+          fi
+          timeout 20 "${runner[@]}" "$RUNNER_TEMP/openwdtt-transport" -h > "$RUNNER_TEMP/transport-help.txt" 2>&1
+          grep -q '^Usage of' "$RUNNER_TEMP/transport-help.txt"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: openWDTT-transport-${{ env.PORT }}
+          path: openWDTT-transport-${{ env.PORT }}.tar.gz

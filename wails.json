@@ -1,17 +1,17 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "WinDTT",
+  "name": "openWDTT",
   "outputfilename": "WinDTT",
   "frontend:install": "",
   "frontend:build": "",
   "frontend:dev:watcher": "",
   "frontend:dev:serverUrl": "",
   "author": {
-    "name": "WinDTT Project"
+    "name": "BardOwOeSaLo/r15"
   },
   "info": {
-    "companyName": "WinDTT Project",
-    "productName": "WinDTT",
+    "companyName": "openWDTT",
+    "productName": "openWDTT",
     "productVersion": "0.3.3",
     "copyright": "Copyright.........",
     "comments": "Built using Wails (https://wails.io)"

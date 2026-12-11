@@ -50,7 +50,7 @@ index 0000000..d8a3af8
 +	return conn, nil
 +}
 diff --git a/go_client/main.go b/go_client/main.go
-index 108af15..cc9e14d 100644
+index ba7e15a..80a4d52 100644
 --- a/go_client/main.go
 +++ b/go_client/main.go
 @@ -9,6 +9,7 @@ import (
@@ -61,7 +61,17 @@ index 108af15..cc9e14d 100644
  	"strings"
  	"sync"
  	"sync/atomic"
-@@ -316,9 +317,9 @@ func main() {
+@@ -140,7 +141,8 @@ func main() {
+ 		scanner := bufio.NewScanner(os.Stdin)
+ 		for scanner.Scan() {
+ 			line := strings.TrimSpace(scanner.Text())
+-			if !strings.Contains(line, "error:tunnel stopped") {
++			if !strings.HasPrefix(line, "TURN_CREDS|") && !strings.HasPrefix(line, "CAPTCHA_RESULT|") &&
++				!strings.Contains(line, "error:tunnel stopped") {
+ 				log.Printf("[STDIN] %s", line)
+ 			}
+ 			switch {
+@@ -378,9 +380,9 @@ func main() {
  	stopLocalConn := context.AfterFunc(ctx, func() { _ = localConn.Close() })
  	defer stopLocalConn()
  
@@ -73,14 +83,7 @@ index 108af15..cc9e14d 100644
 +		localPort = strconv.Itoa(ua.Port)
  	}
  
- 	numGroups := (*numW + workersPerGroup - 1) / workersPerGroup
-@@ -397,5 +397,5 @@ func main() {
- 	log.Printf("[КЛИЕНТ] TLS: Chrome 146 fingerprint")
- 	log.Printf("[КЛИЕНТ] Воркеров: %d (групп: %d, по %d)", *numW, numGroups, workersPerGroup)
- 	log.Printf("[КЛИЕНТ] Хешей: %d", len(hashes))
--	log.Printf("[КЛИЕНТ] Слушаю: %s | Пир: %s", *listen, *peerAddr)
-+	log.Printf("[КЛИЕНТ] Слушаю: %s | Пир: %s", localConn.LocalAddr(), *peerAddr)
- 	log.Printf("[КЛИЕНТ] TURN-транспорт: %s", strings.ToUpper(tp.Transport))
+ 	numGroups := (*numW + groupSize - 1) / groupSize
 diff --git a/go_client/tun_fd.go b/go_client/tun_fd.go
 index 7ebd698..0b31597 100644
 --- a/go_client/tun_fd.go
@@ -113,3 +116,30 @@ index 0000000..17fdd36
 +	return nil, fmt.Errorf("tun-fd-sock: not supported on windows")
 +}
 \ No newline at end of file
+diff --git a/go_client/creds_teams_test.go b/go_client/creds_teams_test.go
+index 3b3bcce..7701a39 100644
+--- a/go_client/creds_teams_test.go
++++ b/go_client/creds_teams_test.go
+@@ -7,6 +7,7 @@ import (
+ 	neturl "net/url"
+ 	"os"
+ 	"path/filepath"
++	"runtime"
+ 	"strconv"
+ 	"strings"
+ 	"testing"
+@@ -148,8 +149,12 @@ func TestTeamsDiskCacheSurvivesRestartAndDrop(t *testing.T) {
+ 		t.Error("entry about to expire reused")
+ 	}
+ 	info, err := os.Stat(teamsCacheFile)
+-	if err != nil || info.Mode().Perm() != 0o600 {
+-		t.Errorf("cache file mode: %v %v", info, err)
++	if err != nil {
++		t.Fatalf("stat cache: %v", err)
++	}
++	// Windows uses ACLs inherited from the private user cache directory.
++	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
++		t.Errorf("cache file mode: %v", info.Mode().Perm())
+ 	}
+ }
+ 

@@ -2,7 +2,10 @@ package main
 
 import (
 	"embed"
+	"log"
 	"os"
+	"path/filepath"
+	goruntime "runtime"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -34,17 +37,26 @@ var serverBinaryData []byte
 var deployScriptData []byte
 
 func main() {
-	// Распаковываем wdtt-client.exe во временный файл
-	tmpExe, err := extractClientExe(clientExeData)
-	if err != nil {
-		tmpExe = ""
+	var client string
+	module := os.Getenv("OPENWDTT_TRANSPORT_MODULE")
+	if module == "" && goruntime.GOOS == "linux" {
+		if exe, err := os.Executable(); err == nil && filepath.Dir(exe) == linuxInstallDir {
+			module = filepath.Join(linuxInstallDir, "transport.OWDTT")
+		}
 	}
-
-	if tmpExe != "" {
-		defer os.Remove(tmpExe)
+	if module != "" {
+		var err error
+		client, err = transportModule(module)
+		if err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		client, _ = extractClientExe(clientExeData)
+		if client != "" {
+			defer os.Remove(client)
+		}
 	}
-
-	app := NewAppWithExe(tmpExe)
+	app := NewAppWithExe(client)
 	app.serverBinary = serverBinaryData
 	app.deployScript = deployScriptData
 
@@ -57,15 +69,15 @@ func main() {
 	}
 
 	wailsErr := wails.Run(&options.App{
-		Title:     "WinDTT  v" + AppVersion,
+		Title:     "openWDTT  v" + AppVersion,
 		Width:     1050,
 		Height:    720,
-		MinWidth:  980,
-		MinHeight: 600,
+		MinWidth:  520,
+		MinHeight: 500,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 11, G: 18, B: 32, A: 255},
+		BackgroundColour: &options.RGBA{R: 26, G: 22, B: 20, A: 255},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		OnBeforeClose:    app.beforeClose,
