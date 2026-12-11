@@ -35,3 +35,25 @@ func TestStartupLogsDoNotMarkTunnelReady(t *testing.T) {
 		}
 	}
 }
+
+func TestRawServerAddress(t *testing.T) {
+	for input, want := range map[string]string{
+		"example.test":        "example.test:56003",
+		"example.test:56000":  "example.test:56003",
+		"example.test:56002":  "example.test:56003",
+		"example.test:56003":  "example.test:56003",
+		"example.test:57003":  "example.test:57003",
+		"[2001:db8::1]:56002": "[2001:db8::1]:56003",
+		"2001:db8::1":         "[2001:db8::1]:56003",
+	} {
+		got, err := rawServerAddress(input)
+		if got != want || err != nil {
+			t.Errorf("rawServerAddress(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+	for _, input := range []string{"", "example.test:0", "example.test:bogus", "[::1]:65536"} {
+		if _, err := rawServerAddress(input); err == nil {
+			t.Errorf("rawServerAddress(%q) accepted invalid address", input)
+		}
+	}
+}

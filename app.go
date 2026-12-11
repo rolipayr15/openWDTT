@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.5.6"
+const AppVersion = "0.5.7"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1134,6 +1134,30 @@ func resolveTunnelTransport(peer, transport string) (string, bool) {
 	}
 }
 
+// Imported qWDTT profiles can carry a standard WireGuard port even in RAW mode.
+func rawServerAddress(peer string) (string, error) {
+	peer = strings.TrimSpace(peer)
+	if peer == "" {
+		return "", errors.New("Укажите адрес RAW-сервера.")
+	}
+	host, port, err := net.SplitHostPort(peer)
+	if err != nil {
+		host = strings.Trim(peer, "[]")
+		if strings.Contains(host, ":") && net.ParseIP(host) == nil {
+			return "", errors.New("Некорректный адрес RAW-сервера.")
+		}
+		return net.JoinHostPort(host, "56003"), nil
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if host == "" || err != nil || number == 0 {
+		return "", errors.New("Некорректный порт RAW-сервера.")
+	}
+	if number == 56000 || number == 56002 {
+		port = "56003"
+	}
+	return net.JoinHostPort(host, port), nil
+}
+
 func (a *App) TunnelStart(
 	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport string, fullVPN bool,
 ) string {
@@ -1150,6 +1174,13 @@ func (a *App) TunnelStart(
 	rawMode := mode == "raw" || mode == "raw-tcp"
 	if rawMode && (!fullVPN || !a.VPNEnabledByDefault()) {
 		return "RAW требует системного VPN на Linux."
+	}
+	if rawMode {
+		peer, err := rawServerAddress(srv)
+		if err != nil {
+			return err.Error()
+		}
+		srv = peer
 	}
 	if fullVPN {
 		if message := a.vpnPrerequisite(); message != "" {
