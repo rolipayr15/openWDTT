@@ -1,0 +1,74 @@
+name: Build openWDTT Android 17 test APKs
+on:
+  push:
+    branches: [fix/vk-account-windows]
+    paths: [.github/workflows/test-tag-057-android.yml]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: SpaceNeuroX/proxy-turn-vk-android
+          ref: 81179e5476d5a761872479383e82a7404f64beb0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Set independent test application identity and add x86
+        run: |
+          sed -i 's/applicationId = "net.qwdtt.client"/applicationId = "net.openwdtt.client"/; s/versionName = "1.5.1"/versionName = "0.5.7"/' app/build.gradle.kts
+          sed -i 's/android:label="qWDTT/android:label="openWDTT/g' app/src/main/AndroidManifest.xml
+          sed -i '/^  x86_64)/i\  x86)\n    GOARCH="386"\n    CLANG_PREFIX="i686-linux-android"\n    ;;' scripts/build-go-lib.sh
+      - name: Build and verify signed APKs
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug -PtargetAbis=arm64-v8a,armeabi-v7a,x86_64,x86 --no-daemon
+          mkdir android-assets
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            apk="app/build/outputs/apk/debug/app-$abi-debug.apk"
+            "$tools/apksigner" verify --verbose "$apk"
+            badging=$("$tools/aapt" dump badging "$apk")
+            grep -q "package: name='net.openwdtt.client'" <<<"$badging"
+            grep -Fx "native-code: '$abi' " <<<"$badging" || grep -Eq "^native-code: '$abi' *$" <<<"$badging"
+            unzip -l "$apk" "lib/$abi/libclient.so"
+            cp "$apk" "android-assets/openWDTT-v0.5.7-android17-$abi.apk"
+          done
+          (cd android-assets && sha256sum ./*.apk > SHA256SUMS-android17.txt)
+      - uses: actions/upload-artifact@v5
+        with:
+          name: openWDTT-v0.5.7-android17
+          path: android-assets/
+          if-no-files-found: error
+  attach:
+    needs: apk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: openWDTT-v0.5.7-android17
+          path: android-assets
+      - name: Attach Android test packages to the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd android-assets
+          sha256sum -c SHA256SUMS-android17.txt
+          gh release upload v0.5.7 --repo "$GITHUB_REPOSITORY" ./*.apk SHA256SUMS-android17.txt

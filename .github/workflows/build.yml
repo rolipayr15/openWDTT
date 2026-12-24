@@ -3,12 +3,16 @@ name: Build WinDTT (Wails)
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 jobs:
   check-version:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.cmp.outputs.changed }}
@@ -30,7 +34,7 @@ jobs:
           NEW=$(get_ver HEAD)
           OLD=$(get_ver HEAD~1)
           echo "version=$NEW" >> $GITHUB_OUTPUT
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [[ "$GITHUB_EVENT_NAME" != push || "$GITHUB_REF_TYPE" == tag ]]; then
             echo "changed=true" >> $GITHUB_OUTPUT
             echo "Manual run — forcing build (version: $NEW)"
           elif [ "$NEW" != "$OLD" ] && [ -n "$NEW" ]; then
@@ -44,7 +48,19 @@ jobs:
   build:
     needs: check-version
     if: needs.check-version.outputs.changed == 'true'
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: amd64
+            package_arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+            package_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
@@ -100,7 +116,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/go/bin/wails.exe
-          key: ${{ runner.os }}-wails-cli-v2-go1.24
+          key: ${{ runner.os }}-${{ matrix.arch }}-wails-cli-v2-go1.26
 
       - name: Install Wails CLI
         if: steps.cache-wails.outputs.cache-hit != 'true'
@@ -141,7 +157,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: wdtt-client.exe
-          key: wdtt-client-${{ hashFiles('go_client/**') }}
+          key: wdtt-client-${{ matrix.arch }}-${{ hashFiles('go_client/**') }}
 
       # Собираем wdtt-server (Linux amd64) — только если исходники изменились
       - name: Build wdtt-server
@@ -159,8 +175,28 @@ jobs:
         working-directory: go_client
         run: |
           Remove-Item -Force -ErrorAction SilentlyContinue ..\wdtt-client.exe
+          $env:GOARCH = "${{ matrix.arch }}"
           go mod tidy
           go build -ldflags="-s -w" -o ../wdtt-client.exe .
+
+      - name: Test tunnel engine
+        working-directory: go_client
+        run: go test ./...
+
+      - name: Build Windows VPN engine
+        working-directory: systemvpn
+        env:
+          CGO_ENABLED: "0"
+          GOARCH: ${{ matrix.arch }}
+        run: |
+          New-Item -ItemType Directory -Force -Path ../build/bin | Out-Null
+          go build -mod=readonly -tags with_gvisor -trimpath -ldflags="-s -w" -o ../build/bin/WinDTT-VPN.exe .
+
+      - name: Test WinDTT and VPN configuration
+        shell: pwsh
+        run: |
+          $env:WDTT_VPN_TEST_HELPER = (Resolve-Path build/bin/WinDTT-VPN.exe).Path
+          go test ./...
 
       - name: Set app version in wails.json
         shell: bash
@@ -172,7 +208,7 @@ jobs:
       - name: Build WinDTT with Wails
         run: |
           wails build `
-            -platform windows/amd64 `
+            -platform windows/${{ matrix.arch }} `
             -ldflags "-s -w" `
             -o "WinDTT-v${{ needs.check-version.outputs.version }}.exe"
 
@@ -202,17 +238,22 @@ jobs:
             exit 1
           }
 
-      # Один файл — wdtt-client.exe вшит внутрь через go:embed
+      - name: Package Windows VPN
+        shell: pwsh
+        run: |
+          $version = "${{ needs.check-version.outputs.version }}"
+          Compress-Archive -Path "build/bin/WinDTT-v$version.exe", "build/bin/WinDTT-VPN.exe", "LICENSE" -DestinationPath "build/bin/WinDTT-v$version-windows-${{ matrix.package_arch }}.zip"
+
       - name: Upload
         uses: actions/upload-artifact@v5
         with:
-          name: WinDTT-v${{ needs.check-version.outputs.version }}-windows
-          path: build/bin/WinDTT-v${{ needs.check-version.outputs.version }}.exe
+          name: WinDTT-v${{ needs.check-version.outputs.version }}-windows-${{ matrix.package_arch }}
+          path: build/bin/WinDTT-v${{ needs.check-version.outputs.version }}-windows-${{ matrix.package_arch }}.zip
           retention-days: 7
 
   build-macos:
     needs: check-version
-    if: needs.check-version.outputs.changed == 'true'
+    if: needs.check-version.outputs.changed == 'true' && github.event_name != 'pull_request' && github.ref_type != 'tag'
     runs-on: macos-15
 
     steps:
@@ -334,3 +375,85 @@ jobs:
           name: WinDTT-v${{ needs.check-version.outputs.version }}-macos
           path: build/bin/WinDTT-v${{ needs.check-version.outputs.version }}-macos.zip
           retention-days: 7
+
+  build-linux:
+    needs: check-version
+    if: needs.check-version.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            package_arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            package_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: |
+            go.sum
+            go_client/go.sum
+            server_src/go.sum
+            systemvpn/go.sum
+      - name: Install Linux GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build embedded tunnel client and VPS server
+        run: |
+          bash .agent/local/go-client-local/apply.sh
+          mkdir -p assets/server
+          (cd go_client && CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../wdtt-client.exe .)
+          (cd server_src && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../assets/server/wdtt-server .)
+      - name: Build Linux VPN engine
+        run: |
+          mkdir -p dist/linux
+          (cd systemvpn && CGO_ENABLED=0 go test -mod=readonly -tags with_gvisor ./...)
+          (cd systemvpn && CGO_ENABLED=0 go build -mod=readonly -trimpath -tags with_gvisor -o ../dist/linux/WinDTT-VPN .)
+      - name: Test Linux application and engine
+        run: |
+          WDTT_VPN_TEST_HELPER="$PWD/dist/linux/WinDTT-VPN" go test -tags webkit2_41 ./...
+          (cd go_client && go test ./...)
+      - name: Build and package Linux GUI
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          PACKAGE_ARCH: ${{ matrix.package_arch }}
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+          wails build -platform "linux/$ARCH" -tags webkit2_41 -o WinDTT
+          cp wdtt-client.exe dist/linux/openwdtt-transport
+          cp build/bin/WinDTT packaging/linux/transport.OWDTT packaging/linux/install.sh LICENSE dist/linux/
+          tar -czf "dist/WinDTT-v$VERSION-linux-$PACKAGE_ARCH.tar.gz" -C dist/linux WinDTT WinDTT-VPN openwdtt-transport transport.OWDTT install.sh LICENSE
+      - name: Test installed VPN in a Linux network namespace
+        run: |
+          sudo modprobe tun || true
+          if [[ ! -c /dev/net/tun ]]; then
+            sudo install -d /dev/net
+            sudo mknod -m 0666 /dev/net/tun c 10 200
+          fi
+          bash dist/linux/install.sh
+          getcap /usr/local/lib/windtt/WinDTT-VPN | grep -q 'cap_net_admin,cap_net_raw=ep'
+          go test -tags webkit2_41 -c -o "$RUNNER_TEMP/windtt-vpn.test" .
+          sudo unshare --net bash -eu -c '
+            ip link set lo up
+            ip link add testwan type dummy
+            ip addr add 192.0.2.2/24 dev testwan
+            ip link set testwan up
+            ip route add default dev testwan
+            setpriv --reuid "$1" --regid "$2" --init-groups env               WDTT_VPN_TEST_HELPER=/usr/local/lib/windtt/WinDTT-VPN WDTT_VPN_TEST_NETNS=1               "$3" -test.run=^TestWindowsVPNConfiguration$ -test.v
+            [[ -z $(ip route show table 21617 2>/dev/null || true) ]]
+            ! ip rule show | grep -Eq "^2165[0-9]:"
+          ' _ "$(id -u)" "$(id -g)" "$RUNNER_TEMP/windtt-vpn.test"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: WinDTT-v${{ needs.check-version.outputs.version }}-linux-${{ matrix.package_arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error

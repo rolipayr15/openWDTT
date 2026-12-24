@@ -8,15 +8,18 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,7 +30,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const AppVersion = "0.3.3"
+const AppVersion = "0.5.7"
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -42,6 +45,7 @@ type ConnProfile struct {
 	Listen      string `json:"listen"`
 	CaptchaMode string `json:"captcha_mode"`
 	ObfsMode    string `json:"obfs_mode"`
+	Transport   string `json:"transport,omitempty"`
 }
 
 type Config struct {
@@ -101,11 +105,15 @@ type WorkerStats struct {
 
 // tunnelParams хранит параметры запуска туннеля для автоперезапуска
 type tunnelParams struct {
-	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode string
+	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport string
+	fullVPN                                                             bool
 }
 
 type App struct {
-	ctx context.Context
+	vpnMu       sync.Mutex
+	windowsVPN  *windowsVPNProcess
+	vpnStopping *exec.Cmd // guarded by tunnelMu
+	ctx         context.Context
 
 	// Пути
 	baseDir           string
@@ -262,14 +270,17 @@ func (a *App) startup(ctx context.Context) {
 
 	// Определяем пути
 	exe, _ := os.Executable()
-	a.baseDir = filepath.Dir(exe)
-	a.configFile = filepath.Join(a.baseDir, "windtt_config.json")
+	a.configFile = configFilePath()
+	a.baseDir = filepath.Dir(a.configFile)
+	if err := os.MkdirAll(a.baseDir, 0700); err != nil {
+		a.log("Не удалось создать каталог настроек: "+err.Error(), "error")
+	}
 	a.ruleset = NewRulesetManager(a.baseDir)
 
 	if a.overrideClientExe != "" {
 		a.clientExe = a.overrideClientExe
 	} else {
-		a.clientExe = filepath.Join(a.baseDir, "wdtt-client.exe")
+		a.clientExe = filepath.Join(filepath.Dir(exe), "wdtt-client.exe")
 	}
 
 	// Загружаем конфиг
@@ -527,14 +538,19 @@ func (a *App) shutdown(ctx context.Context) {
 
 // ── Config API ────────────────────────────────────────────────────────────────
 
-// configFilePath возвращает путь к конфигу рядом с исполняемым файлом. Общий для
-// startup и для чтения настроек до создания окна (main.go читает GPU-флаг).
+// configFilePath is shared by startup and the pre-window GPU settings lookup.
 func configFilePath() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return "windtt_config.json"
 	}
-	return filepath.Join(filepath.Dir(exe), "windtt_config.json")
+	dir := filepath.Dir(exe)
+	if dir == linuxInstallDir {
+		if config, err := os.UserConfigDir(); err == nil {
+			dir = filepath.Join(config, "WinDTT")
+		}
+	}
+	return filepath.Join(dir, "windtt_config.json")
 }
 
 // gpuDisabledFromConfig читает флаг отключения GPU-ускорения из конфига ДО
@@ -1072,11 +1088,6 @@ func (a *App) classifyLine(line string) (label, level string) {
 	case strings.Contains(ll, "сессия") || strings.Contains(ll, "session") ||
 		strings.Contains(ll, "udp") || strings.Contains(ll, "tcp"):
 		return "Подключение", "info"
-	case strings.Contains(line, "═══") || strings.Contains(ll, "слушаю") ||
-		strings.Contains(ll, "listen"):
-		return "Туннель активен", "success"
-	case strings.Contains(ll, "готов к работе") || strings.Contains(ll, "ready"):
-		return "Туннель активен", "success"
 	case strings.Contains(ll, "пауза") || strings.Contains(ll, "pause"):
 		return "Пауза", "warn"
 	case strings.Contains(ll, "возобновл") || strings.Contains(ll, "resum"):
@@ -1108,14 +1119,85 @@ func generateUUID() string {
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// Auto follows qWDTT's conventional Direct port for imported links.
+func resolveTunnelTransport(peer, transport string) (string, bool) {
+	switch transport {
+	case "dtls", "direct", "raw", "raw-tcp":
+		return transport, true
+	case "", "auto":
+		_, port, _ := net.SplitHostPort(peer)
+		if port == "56002" {
+			return "direct", true
+		}
+		return "dtls", true
+	default:
+		return "", false
+	}
+}
+
+// Imported qWDTT profiles can carry a standard WireGuard port even in RAW mode.
+func rawServerAddress(peer string) (string, error) {
+	peer = strings.TrimSpace(peer)
+	if peer == "" {
+		return "", errors.New("Укажите адрес RAW-сервера.")
+	}
+	host, port, err := net.SplitHostPort(peer)
+	if err != nil {
+		host = strings.Trim(peer, "[]")
+		if strings.Contains(host, ":") && net.ParseIP(host) == nil {
+			return "", errors.New("Некорректный адрес RAW-сервера.")
+		}
+		return net.JoinHostPort(host, "56003"), nil
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if host == "" || err != nil || number == 0 {
+		return "", errors.New("Некорректный порт RAW-сервера.")
+	}
+	if number == 56000 || number == 56002 {
+		port = "56003"
+	}
+	return net.JoinHostPort(host, port), nil
+}
+
 func (a *App) TunnelStart(
-	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode string,
+	vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport string, fullVPN bool,
 ) string {
+	mode, ok := resolveTunnelTransport(srv, transport)
+	if !ok {
+		return "Неизвестный транспорт туннеля"
+	}
 	a.tunnelMu.Lock()
 	defer a.tunnelMu.Unlock()
 
 	if a.tunnelRunning {
 		return "already running"
+	}
+	rawMode := mode == "raw" || mode == "raw-tcp"
+	if rawMode && (!fullVPN || !a.VPNEnabledByDefault()) {
+		return "RAW требует системного VPN на Linux."
+	}
+	if rawMode {
+		peer, err := rawServerAddress(srv)
+		if err != nil {
+			return err.Error()
+		}
+		srv = peer
+	}
+	if fullVPN {
+		if message := a.vpnPrerequisite(); message != "" {
+			return message
+		}
+		if a.sysProxyOn.Load() {
+			return "Отключите системный прокси перед запуском системного VPN."
+		}
+	}
+	accountMode := captchaMode == "account"
+	teamsMode := captchaMode == "teams"
+	if !teamsMode && strings.TrimSpace(vk) == "" {
+		return "Введите ссылку на звонок VK или выберите VK Teams."
+	}
+	if accountMode && !vkAccountSupported {
+		return "Вход в аккаунт VK доступен в Windows"
 	}
 	if _, err := os.Stat(a.clientExe); err != nil {
 		return "wdtt-client.exe не найден"
@@ -1123,6 +1205,12 @@ func (a *App) TunnelStart(
 
 	// Запоминаем путь к wg-turn.conf — go_client создаст его рядом с собой
 	exeDir := filepath.Dir(a.clientExe)
+	if a.VPNEnabledByDefault() {
+		exeDir = filepath.Join(a.baseDir, "runtime")
+		if err := os.MkdirAll(exeDir, 0700); err != nil {
+			return err.Error()
+		}
+	}
 	a.wgConfPath = filepath.Join(exeDir, "wg-turn.conf")
 
 	// Генерируем device_id если пустой и сохраняем в конфиг
@@ -1138,6 +1226,10 @@ func (a *App) TunnelStart(
 	a.totalWorkers = totalN
 	a.activeWorkers = 0
 
+	engineCaptchaMode := captchaMode
+	if accountMode || teamsMode {
+		engineCaptchaMode = "auto"
+	}
 	args := []string{
 		"-peer", srv,
 		"-vk", vk,
@@ -1145,14 +1237,45 @@ func (a *App) TunnelStart(
 		"-n", n,
 		"-listen", listen,
 		"-device-id", deviceID,
-		"-captcha-mode", captchaMode,
+		"-captcha-mode", engineCaptchaMode,
+	}
+	if accountMode {
+		args = append(args, "-vk-auth", "account")
+	}
+	if teamsMode {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return "Не удалось открыть каталог кэша VK Teams."
+		}
+		cache = filepath.Join(cache, "WinDTT")
+		if err := os.MkdirAll(cache, 0700); err != nil {
+			return "Не удалось создать каталог кэша VK Teams."
+		}
+		args = append(args, "-vk-auth", "teams", "-teams-cache", filepath.Join(cache, "teams-turn.json"))
+	}
+	if mode == "direct" {
+		args = append(args, "-notls")
 	}
 	if obfsMode != "" && obfsMode != "audio" {
 		args = append(args, "-obfs", obfsMode)
 	}
 
+	rawSocket := ""
+	if rawMode {
+		rawSocket = filepath.Join(exeDir, fmt.Sprintf("raw-%d.sock", os.Getpid()))
+		if len(rawSocket) >= 104 {
+			return "Путь к сокету RAW слишком длинный."
+		}
+		if err := os.Remove(rawSocket); err != nil && !os.IsNotExist(err) {
+			return err.Error()
+		}
+		args = append(args, "-mode", "rawtun", "-tun-fd-sock", rawSocket)
+		if mode == "raw-tcp" {
+			args = append(args, "-turn-transport", "tcp")
+		}
+	}
 	cmd := exec.Command(a.clientExe, args...)
-	cmd.Dir = filepath.Dir(a.clientExe) // wg-turn.conf создаётся в этой папке
+	cmd.Dir = exeDir
 	cmd.SysProcAttr = sysProcAttr()
 
 	stdin, err := cmd.StdinPipe()
@@ -1179,7 +1302,8 @@ func (a *App) TunnelStart(
 	a.pingStop = make(chan struct{})
 	go a.pingLoop(a.pingStop)
 	// Сохраняем параметры для автоперезапуска
-	a.lastTunnelParams = &tunnelParams{vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode}
+	a.vpnStopping = nil
+	a.lastTunnelParams = &tunnelParams{vk, srv, sec, n, listen, captchaMode, deviceID, obfsMode, transport, fullVPN}
 	a.procStartedAt = time.Now().UnixMilli()
 	a.lastActiveAt = 0
 	a.floodCount = 0
@@ -1199,7 +1323,7 @@ func (a *App) TunnelStart(
 	safeArgs := make([]string, len(args))
 	copy(safeArgs, args)
 	for i, a2 := range safeArgs {
-		if a2 == "-password" && i+1 < len(safeArgs) {
+		if (a2 == "-password" || a2 == "-vk") && i+1 < len(safeArgs) {
 			safeArgs[i+1] = "***"
 		}
 	}
@@ -1215,8 +1339,27 @@ func (a *App) TunnelStart(
 	a.finalizeDone = make(chan struct{})
 	var streamsWG sync.WaitGroup
 	streamsWG.Add(2)
-	go func() { defer streamsWG.Done(); a.readStream(stderr, startTs) }() // логи go_client
-	go func() { defer streamsWG.Done(); a.readStream(stdout, startTs) }() // WireGuard конфиг
+	var handleVKRequest func(string)
+	accountCtx, cancelAccount := context.WithCancel(context.Background())
+	if accountMode {
+		session := newVKAccountSession(deviceID)
+		session.accountChanged = func(name string) { runtime.EventsEmit(a.ctx, "vk:account", name) }
+		handleVKRequest = func(link string) {
+			go session.respond(accountCtx, link, func(line string) {
+				a.tunnelMu.Lock()
+				defer a.tunnelMu.Unlock()
+				if a.tunnelProc == cmd && a.tunnelStdin != nil && accountCtx.Err() == nil {
+					fmt.Fprintln(a.tunnelStdin, line)
+				}
+			}, func(message string) { a.log("VK: "+message, "warn") })
+		}
+	}
+	go func() { defer streamsWG.Done(); a.readStream(stderr, startTs, cmd, fullVPN, rawSocket, nil) }()
+	go func() {
+		defer streamsWG.Done()
+		defer cancelAccount()
+		a.readStream(stdout, startTs, cmd, fullVPN, "", handleVKRequest)
+	}()
 	go func() {
 		streamsWG.Wait()
 		cmd.Wait()
@@ -1226,7 +1369,7 @@ func (a *App) TunnelStart(
 	return ""
 }
 
-func (a *App) readStream(r io.Reader, startTs time.Time) {
+func (a *App) readStream(r io.Reader, startTs time.Time, owner *exec.Cmd, fullVPN bool, rawSocket string, handleVKRequest func(string)) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			a.log(fmt.Sprintf("   [паника в readStream] %v", rec), "error")
@@ -1241,6 +1384,7 @@ func (a *App) readStream(r io.Reader, startTs time.Time) {
 	// и отдаём одной записью, чтобы сообщения из параллельного потока (stderr)
 	// не вклинивались внутрь конфига в общем логе.
 	var wgBoxBuf []string
+	var relayIPs []netip.Addr
 	inWgBox := false
 
 	for scanner.Scan() {
@@ -1249,12 +1393,35 @@ func (a *App) readStream(r io.Reader, startTs time.Time) {
 			continue
 		}
 
+		if link, ok := strings.CutPrefix(line, "VK_AUTH_REQUIRED|"); ok {
+			if handleVKRequest != nil {
+				handleVKRequest(link)
+			}
+			continue
+		}
+
 		ll := strings.ToLower(line)
+		if fullVPN && len(relayIPs) < 16 {
+			if addr, ok := relayAddressFromLog(line); ok && !slices.Contains(relayIPs, addr) {
+				relayIPs = append(relayIPs, addr)
+			}
+		}
+
+		if _, config, ok := strings.Cut(line, "[RAW desktop] "); ok && rawSocket != "" {
+			if err := a.startRawVPN(owner, config, rawSocket, relayIPs); err != nil {
+				a.log("Системный RAW VPN: "+err.Error(), "error")
+				_ = owner.Process.Kill()
+			}
+			continue
+		}
 
 		// Блок WireGuard конфига — копим строки рамки, сбрасываем по нижней.
 		// Рамка ╔…║…╚ украшательская; убираем её: логируем чистые строки конфига.
 		if inWgBox || strings.Contains(line, "WireGuard Конфиг") {
 			clean := strings.Trim(line, " ║╔╚═")
+			if strings.HasPrefix(strings.ToLower(clean), "privatekey") {
+				clean = "PrivateKey = ***"
+			}
 			if clean != "" {
 				wgBoxBuf = append(wgBoxBuf, clean)
 			}
@@ -1394,12 +1561,21 @@ func (a *App) readStream(r io.Reader, startTs time.Time) {
 				if data, err := os.ReadFile(confPath); err == nil {
 					conf := strings.TrimSpace(string(data))
 					runtime.EventsEmit(a.ctx, "tunnel:wgconfig", conf)
+					if fullVPN {
+						if err := a.startWindowsVPN(owner, conf, relayIPs); err != nil {
+							a.log("Системный VPN: "+err.Error(), "error")
+							_ = owner.Process.Kill()
+						} else {
+							a.log("Адаптер системного VPN запущен. Проверяем HTTPS.", "info")
+						}
+						continue
+					}
 					// Поднимаем WireGuard userspace для прокси
 					go func() {
 						if err := StartWGTunnel(conf, ParseDNSOverride(a.getCfg().DNS)); err != nil {
 							a.log("   [WG] Ошибка netstack: "+err.Error(), "warn")
 						} else {
-							a.log("   [WG] Userspace туннель активен — прокси работает через туннель.", "success")
+							a.log(fmt.Sprintf("   [WG] Туннель поднят за %.1fs — прокси подключён.", time.Since(startTs).Seconds()), "success")
 						}
 					}()
 				}
@@ -1412,14 +1588,6 @@ func (a *App) readStream(r io.Reader, startTs time.Time) {
 			lastStage = label
 		}
 
-		// Финальный статус
-		if level == "success" && strings.Contains(line, "═══") {
-			total := time.Since(startTs).Seconds()
-			a.log("   "+line, "success")
-			a.log(fmt.Sprintf("   ✔  Подключено за %.1fs", total), "success")
-			continue
-		}
-
 		a.log("   "+line, level)
 	}
 }
@@ -1430,6 +1598,7 @@ func (a *App) readStream(r io.Reader, startTs time.Time) {
 // restartTunnel: если пока читались завершающиеся пайпы старого процесса
 // watchdog уже запустил новый, эта финализация не должна затирать его состояние.
 func (a *App) finalizeTunnel(proc *exec.Cmd, startTs time.Time) {
+	a.stopWindowsVPN(proc)
 	defer func() {
 		a.tunnelMu.Lock()
 		if a.finalizeDone != nil {
@@ -1538,8 +1707,8 @@ func (a *App) checkCircuitBreaker(line string) {
 		}
 	case strings.Contains(ll, "wrap") && strings.Contains(ll, "timeout"):
 		a.wrapTimeoutCount++
-		if a.wrapTimeoutCount >= 3 && a.lastActiveAt == 0 && time.Now().UnixMilli()-a.procStartedAt > 30_000 {
-			go a.handleCritical("⚠ Неверный пароль или несовместимый WRAP. Остановка.")
+		if a.wrapTimeoutCount == 3 && a.lastActiveAt == 0 {
+			a.log("⚠ Сервер не завершил DTLS. Проверьте соответствие порта и транспорта профилю Android.", "warn")
 		}
 	case strings.Contains(ll, "активных:"):
 		// Парсим активных воркеров для lastActiveAt
@@ -1741,7 +1910,7 @@ func (a *App) restartTunnel() {
 
 	// Перезапускаем с теми же параметрами
 	if err := a.TunnelStart(params.vk, params.srv, params.sec, params.n,
-		params.listen, params.captchaMode, params.deviceID, params.obfsMode); err != "" {
+		params.listen, params.captchaMode, params.deviceID, params.obfsMode, params.transport, params.fullVPN); err != "" {
 		a.log("✗ Ошибка перезапуска: "+err, "error")
 	}
 }
@@ -1785,6 +1954,29 @@ func (a *App) pingLoop(stop chan struct{}) {
 	}
 }
 
+// SetWindowsVPNMode applies the requested mode to the running profile.
+func (a *App) SetWindowsVPNMode(enabled bool) string {
+	if enabled {
+		if message := a.vpnPrerequisite(); message != "" {
+			return message
+		}
+	}
+	a.tunnelMu.Lock()
+	running := a.tunnelRunning
+	params := a.lastTunnelParams
+	a.tunnelMu.Unlock()
+	if !running || params == nil || params.fullVPN == enabled {
+		return ""
+	}
+	if !enabled && (params.transport == "raw" || params.transport == "raw-tcp") {
+		return "Для RAW требуется системный VPN. Сначала остановите соединение или выберите WireGuard."
+	}
+	a.SystemProxyDisable()
+	a.TunnelStop()
+	return a.TunnelStart(params.vk, params.srv, params.sec, params.n, params.listen,
+		params.captchaMode, params.deviceID, params.obfsMode, params.transport, enabled)
+}
+
 func (a *App) TunnelPause() {
 	a.tunnelSend("PAUSE")
 	a.tunnelMu.Lock()
@@ -1812,7 +2004,9 @@ func (a *App) TunnelStop() {
 	a.tunnelMu.Lock()
 	proc := a.tunnelProc
 	done := a.finalizeDone
+	a.vpnStopping = proc
 	a.tunnelMu.Unlock()
+	a.stopWindowsVPN(proc)
 
 	if proc != nil {
 		timer := time.NewTimer(3 * time.Second)
