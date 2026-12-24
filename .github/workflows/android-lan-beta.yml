@@ -40,7 +40,7 @@ jobs:
           sed -i 's/applicationId = "net.qwdtt.client"/applicationId = "net.openwdtt.lanbeta"/; s/versionName = "1.5.1"/versionName = "0.5.8-beta.1"/; s/versionCode = 46/versionCode = 51/; s/isEnable = true/isEnable = false/; /minSdk = 28/a\        ndk { abiFilters.add("arm64-v8a") }' app/build.gradle.kts
           sed -i 's/android:label="qWDTT/android:label="openWDTT/g' app/src/main/AndroidManifest.xml
           chmod +x gradlew
-          ./gradlew :app:testReleaseUnitTest :app:assembleRelease -PtargetAbis=arm64-v8a --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease -PtargetAbis=arm64-v8a --no-daemon
           mkdir android-assets
           tools="$ANDROID_HOME/build-tools/35.0.0"
           key="$RUNNER_TEMP/openwdtt-android.p12"
