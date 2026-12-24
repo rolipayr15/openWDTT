@@ -25,7 +25,7 @@ updater.write_text(text)
 for relative in ("app/src/main/AndroidManifest.xml", "app/src/main/res/xml/shortcuts.xml",
                  "app/src/main/java/com/wdtt/client/TunnelWidgetProvider.kt"):
     path = source / relative
-    path.write_text(path.read_text().replace("net.qwdtt.client", "net.openwdtt.connection"))
+    path.write_text(path.read_text().replace("net.qwdtt.client", "net.openwdtt.lanbeta"))
 
 resources = source / "app/src/main/res"
 drawable = resources / "drawable"
@@ -42,3 +42,41 @@ text = text.replace("        applyAppFilters(builder)", """        if (android.o
         }
         applyAppFilters(builder)""")
 vpn.write_text(text)
+
+# Keep the LAN switch separate from rules the user entered manually.
+settings = kotlin / "settings/SettingsStore.kt"
+text = settings.read_text()
+key = '        private val BYPASS_ROUTES = stringPreferencesKey("bypass_routes")'
+assert text.count(key) == 1
+text = text.replace(key, key + '\n        private val BYPASS_LAN = booleanPreferencesKey("openwdtt_bypass_lan")')
+flow = '    val bypassRoutes: Flow<String> = dataStore.data.map { it[BYPASS_ROUTES] ?: "" }'
+assert text.count(flow) == 1
+settings.write_text(text.replace(flow, flow + """
+
+    val bypassLan: Flow<Boolean> = dataStore.data.map { it[BYPASS_LAN] ?: false }
+
+    val effectiveBypassRoutes: Flow<String> = dataStore.data.map {
+        withLanBypassRoutes(it[BYPASS_ROUTES].orEmpty(), it[BYPASS_LAN] ?: false)
+    }
+
+    suspend fun saveBypassLan(enabled: Boolean) {
+        dataStore.edit { it[BYPASS_LAN] = enabled }
+    }
+"""))
+
+for relative in ("tunnel/RawTunVpnService.kt", "tunnel/WireGuardHelper.kt", "settings/BypassRoutes.kt"):
+    path = kotlin / relative
+    text = path.read_text()
+    assert text.count(".bypassRoutes.first()") == 1, relative
+    path.write_text(text.replace(".bypassRoutes.first()", ".effectiveBypassRoutes.first()"))
+
+# The upstream URL cleanup also strips the slash from IPv4 CIDRs.
+bypass = kotlin / "settings/BypassRoutes.kt"
+text = bypass.read_text()
+old = "} else if ('/' in s) {"
+assert text.count(old) == 1
+bypass.write_text(text.replace(old, "} else if ('/' in s && parseCidr(s) == null) {"))
+shutil.copyfile(Path(__file__).with_name("LanBypass.kt"), kotlin / "LanBypass.kt")
+tests = source / "app/src/test/java/com/wdtt/client"
+tests.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(Path(__file__).with_name("LanBypassTest.kt"), tests / "LanBypassTest.kt")

@@ -111,7 +111,18 @@ fun OpenRoutes(store: SettingsStore) {
     val apps by store.excludedApps.collectAsStateWithLifecycle(initialValue = "")
     val routes by store.bypassRoutes.collectAsStateWithLifecycle(initialValue = "")
     val whitelist by store.isWhitelist.collectAsStateWithLifecycle(initialValue = false)
+    val bypassLan by store.bypassLan.collectAsStateWithLifecycle(initialValue = false)
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Panel("Локальная сеть") {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Bypass LAN")
+                    Text("Частные IPv4-адреса идут напрямую. Применяется при следующем подключении.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(bypassLan, onCheckedChange = { scope.launch { store.saveBypassLan(it) } })
+            }
+        }
         Panel("Маршрутизация приложений") {
             Choice("Правило VPN", if (whitelist) "include" else "exclude",
                 listOf("exclude" to "Обход для указанных приложений", "include" to "VPN только для указанных приложений")) {

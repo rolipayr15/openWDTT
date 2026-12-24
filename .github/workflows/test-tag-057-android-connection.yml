@@ -1,8 +1,8 @@
 name: Build openWDTT Android connection screen and icon
 on:
   push:
-    branches: [fix/vk-account-windows]
-    paths: [.github/workflows/test-tag-057-android-connection.yml, packaging/android/**]
+    branches: [archive/android-connection-v057]
+    paths: [.github/workflows/test-tag-057-android-connection.yml]
 permissions:
   contents: read
 jobs:
