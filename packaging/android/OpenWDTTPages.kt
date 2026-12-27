@@ -134,6 +134,27 @@ fun OpenRoutes(store: SettingsStore) {
     }
 }
 
+internal fun parseLegacyWdttProfile(text: String): ConnectionProfile? {
+    val payload = text.trim().removePrefix("\uFEFF")
+    if (!payload.startsWith("wdtt://", ignoreCase = true)) return null
+    val match = Regex("""\A(\[[^\]]+\]|[^:\s]+):([0-9]+):([0-9]+):([0-9]+):([^:\s]+):([^:\s]+)\z""")
+        .matchEntire(payload.substring(7)) ?: return null
+    val (host, peerPort, wireGuardPort, listenPort, password, hash) = match.destructured
+    val ports = listOf(peerPort, wireGuardPort, listenPort).map { it.toIntOrNull()?.takeIf { port -> port in 1..65535 } }
+    val serverPort = ports[0] ?: return null
+    if (ports[1] == null) return null
+    val localPort = ports[2] ?: return null
+    return ConnectionProfile(
+        id = java.util.UUID.randomUUID().toString(),
+        name = host,
+        peer = "$host:$serverPort",
+        vkHashes = hash,
+        workersPerHash = 9,
+        listenPort = localPort,
+        password = password,
+    )
+}
+
 @Composable
 fun OpenProfiles(file: Uri?, imported: () -> Unit, applied: () -> Unit) {
     val context = LocalContext.current
@@ -145,10 +166,14 @@ fun OpenProfiles(file: Uri?, imported: () -> Unit, applied: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
 
-    suspend fun add(text: String) {
+    suspend fun add(rawText: String) {
+        val text = rawText.trim().removePrefix("\uFEFF").trim()
         try {
             val parsed = if (text.startsWith("https://") || text.startsWith("http://")) {
                 SubscriptionImport.fetch(text).getOrThrow()
+            } else if (text.startsWith("wdtt://", ignoreCase = true)) {
+                val profile = parseLegacyWdttProfile(text) ?: error("Неверная ссылка wdtt://")
+                ParsedRemoteSubscription(profiles = listOf(profile))
             } else {
                 SubscriptionImport.parsePayload(text) ?: error("Неверный формат профиля")
             }
@@ -158,7 +183,9 @@ fun OpenProfiles(file: Uri?, imported: () -> Unit, applied: () -> Unit) {
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            message = "Не удалось импортировать профиль"
+            message = if (text.startsWith("wdtt://", ignoreCase = true))
+                "Не удалось прочитать wdtt://. Скопируйте полную ссылку из профиля."
+            else "Не удалось импортировать профиль. Проверьте, что ссылка скопирована целиком."
         }
     }
 
