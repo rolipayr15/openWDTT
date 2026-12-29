@@ -37,7 +37,7 @@ jobs:
         working-directory: android-source
         run: |
           python3 ../packaging/android/apply-ui.py .
-          sed -i 's/applicationId = "net.qwdtt.client"/applicationId = "net.openwdtt.legacy"/; s/versionName = "1.5.1"/versionName = "0.5.8-beta.3"/; s/versionCode = 46/versionCode = 53/; s/isEnable = true/isEnable = false/; s/minSdk = 28/minSdk = 23/; /minSdk = 23/a\        ndk { abiFilters.addAll(targetAbis) }' app/build.gradle.kts
+          sed -i 's/applicationId = "net.qwdtt.client"/applicationId = "net.openwdtt.legacy"/; s/versionName = "1.5.1"/versionName = "0.5.8-beta.4"/; s/versionCode = 46/versionCode = 54/; s/isEnable = true/isEnable = false/; s/minSdk = 28/minSdk = 23/; /minSdk = 23/a\        ndk { abiFilters.addAll(targetAbis) }' app/build.gradle.kts
           sed -i 's/android:label="qWDTT/android:label="openWDTT/g' app/src/main/AndroidManifest.xml
           cat >> app/src/test/java/com/wdtt/client/LanBypassTest.kt <<'EOF'
 
@@ -59,6 +59,22 @@ jobs:
           import re
           from pathlib import Path
           root = Path("app/src/main/java/com/wdtt/client")
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          xml, count = re.subn(
+              r'(?ms)^[ \t]*<service\s+android:name="\.QuickToggleTileService".*?</service>\n',
+              "", manifest.read_text(),
+          )
+          assert count == 1
+          manifest.write_text(xml)
+          tunnel = root / "tunnel/TunnelService.kt"
+          code, count = re.subn(
+              r'(?m)^[ \t]*QuickToggleTileService\.requestTileUpdate\(applicationContext\)\n',
+              "", tunnel.read_text(),
+          )
+          assert count == 2
+          tunnel.write_text(code)
+          (root / "QuickToggleTileService.kt").unlink()
+          assert not any("QuickToggleTileService" in path.read_text() for path in root.rglob("*.kt"))
           for path in root.rglob("*.kt"):
               original = path.read_text()
               updated = re.sub(r"\b(proc|process|pingProcess|it)\.isAlive\b", r"\1.isAliveCompat()", original)
@@ -97,7 +113,7 @@ jobs:
           password=$(openssl rand -hex 24)
           echo "::add-mask::$password"
           keytool -genkeypair -storetype PKCS12 -keystore "$key" -storepass "$password" -alias openwdtt -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=openWDTT Android Test"
-          apk=openWDTT-v0.5.8-beta.3-android6-universal.apk
+          apk=openWDTT-v0.5.8-beta.4-android6-universal.apk
           "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" sign --ks "$key" --ks-pass "pass:$password" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "android-assets/$apk" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" verify --verbose --min-sdk-version 23 "android-assets/$apk" | tee "$RUNNER_TEMP/apk-signature.txt"
@@ -117,7 +133,7 @@ jobs:
           (cd android-assets && sha256sum "$apk" > SHA256SUMS-android6-universal.txt)
       - uses: actions/upload-artifact@v5
         with:
-          name: openWDTT-v0.5.8-beta.3-android6-universal
+          name: openWDTT-v0.5.8-beta.4-android6-universal
           path: android-source/android-assets/
           if-no-files-found: error
   attach:
@@ -128,7 +144,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: openWDTT-v0.5.8-beta.3-android6-universal
+          name: openWDTT-v0.5.8-beta.4-android6-universal
           path: android-assets
       - name: Attach the standalone package to the existing tag
         env:
@@ -136,7 +152,7 @@ jobs:
         run: |
           cd android-assets
           sha256sum -c SHA256SUMS-android6-universal.txt
-          gh release create v0.5.8-beta.3 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "openWDTT v0.5.8-beta.3 — Android 6.0 universal" \
-            --notes 'Экспериментальная сборка Android 6.0 (API 23). Один APK для ARM32, ARM64, x86 и x86_64. Импорт профилей qWDTT и WDTT, VK Teams, системный VPN. Совместимость с конкретным устройством и сервером требует проверки.' \
+          gh release create v0.5.8-beta.4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "openWDTT v0.5.8-beta.4 — Android 6.0 universal" \
+            --notes 'Экспериментальная сборка Android 6.0 (API 23). Один APK для ARM32, ARM64, x86 и x86_64. Импорт профилей qWDTT и WDTT, VK Teams, системный VPN. Исправлен вылет при запуске VPN на Android 6.0 из-за отсутствующего TileService. Плитка быстрых настроек исключена из этой сборки. Совместимость с конкретным устройством и сервером требует проверки.' \
             ./*.apk SHA256SUMS-android6-universal.txt
