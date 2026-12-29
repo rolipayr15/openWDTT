@@ -47,13 +47,13 @@ jobs:
                   adb("shell", "uiautomator", "dump", "/sdcard/openwdtt-ui.xml")
                   xml = ET.fromstring(adb("shell", "cat", "/sdcard/openwdtt-ui.xml"))
                   for node in xml.iter("node"):
-                      if node.get("text") == label:
+                      if (node.get("text") or "").casefold() == label.casefold():
                           x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
                           adb("shell", "input", "tap", str((x1 + x2)//2), str((y1 + y2)//2))
                           return
                   time.sleep(0.5)
               if not optional:
-                  raise RuntimeError("Missing UI control: " + label)
+                  raise RuntimeError("Missing UI control: " + label + " | visible labels: " + str([n.get("text") for n in xml.iter("node") if n.get("text")]))
 
           tap("DENY", optional=True)
           tap("Профили")
@@ -89,6 +89,7 @@ jobs:
           disable-animations: true
           script: |
             adb install "$APK"
+            adb shell dumpsys deviceidle whitelist +$PACKAGE
             adb logcat -c
             adb shell am start -W -n "$PACKAGE/com.wdtt.client.MainActivity"
             sleep 4
