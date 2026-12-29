@@ -1,0 +1,47 @@
+name: Test Android 6 installation and launch
+on:
+  push:
+    branches: [fix/vk-account-windows]
+    paths: [.github/workflows/android-6-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  api23:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APK: openWDTT-v0.5.8-beta.3-android6-universal.apk
+      PACKAGE: net.openwdtt.legacy
+    steps:
+      - name: Wait for the signed APK
+        run: |
+          set -euo pipefail
+          for attempt in {1..45}; do
+            if gh release download v0.5.8-beta.3 -R "$GITHUB_REPOSITORY" -p "$APK" --clobber; then
+              test -s "$APK"
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and launch on Marshmallow
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 23
+          target: default
+          arch: x86
+          disable-animations: true
+          script: |
+            adb install "$APK"
+            adb logcat -c
+            adb shell am start -W -n "$PACKAGE/com.wdtt.client.MainActivity"
+            sleep 4
+            adb shell dumpsys activity activities | grep -F "$PACKAGE/com.wdtt.client.MainActivity"
+            adb logcat -d -s AndroidRuntime:E > android-runtime.log
+            if grep -F "Process: $PACKAGE," android-runtime.log; then cat android-runtime.log; exit 1; fi
