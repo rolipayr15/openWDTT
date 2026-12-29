@@ -1,9 +1,9 @@
 # State — the single source of "now".
 
-Session: 30
-Focus: openWDTT Android Bypass LAN and desktop connectivity triage
-Active: Android overlay adds an independent IPv4 LAN switch to RAW and WireGuard route calculation.
-Next: Verify Bypass LAN on GrapheneOS and reproduce Linux/Windows connection failures with fresh platform logs. Maintenance due.
+Session: 31
+Focus: Android 6 TLS trust and VPN service shutdown
+Active: Android 6 beta.5 bundles current CA roots for Go and uses the API 23 foreground-service stop overload.
+Next: Verify beta.5 against VK Teams on the affected Android 6 device. Desktop connectivity triage and maintenance remain pending.
 Blocked: Cloud lacks /dev/net/tun and prior live VK authorization was refused by its network.
 
 ## Watch-outs
