@@ -65,6 +65,14 @@ jobs:
           tap("Импортировать")
           tap("Выбрать")
           tap("RAW")
+          tap("Потоков: 9", verify_only=True)
+          adb("shell", "uiautomator", "dump", "/sdcard/openwdtt-ui.xml")
+          xml = ET.fromstring(adb("shell", "cat", "/sdcard/openwdtt-ui.xml"))
+          slider = next(n for n in xml.iter("node") if n.get("class") == "android.widget.SeekBar")
+          left, top, right, bottom = map(int, re.findall(r"\d+", slider.get("bounds", "")))
+          adb("shell", "input", "tap", str(left + (right - left) * 3 // 5), str((top + bottom) // 2))
+          tap("Потоков: 36", verify_only=True)
+          tap("Сохранить мощность")
           adb("logcat", "-c")
           tap("Подключить")
           tap("OK", optional=True)
@@ -81,6 +89,8 @@ jobs:
                   tap("Подключить", verify_only=True)
                   logs = adb("logcat", "-d", "-s", "AndroidRuntime:E")
                   assert "Process: " + os.environ["PACKAGE"] + "," not in logs, logs
+                  tap("Потоков: 36", verify_only=True)
+                  print("API 23: selected and saved 36 VK Teams workers")
                   print("API 23: RAW reached TunnelManager.start and stopped without a fatal crash")
                   break
               time.sleep(1)

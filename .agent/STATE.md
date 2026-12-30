@@ -1,8 +1,8 @@
 # State — the single source of "now".
 
-Session: 33
-Focus: openWDTT Android beta.7 publication
-Active: Standard and Lite Android APKs share beta.7 metadata, built and verified from one workflow.
+Session: 34
+Focus: Android VK Teams worker control
+Active: Standard and Lite beta.8 expose VK Teams power, saved to the active profile.
 Next: Verify beta.7 against VK Teams on the affected Android 6 device. Desktop connectivity triage and maintenance remain pending.
 Blocked: Cloud lacks /dev/net/tun and prior live VK authorization was refused by its network.
 
