@@ -1,0 +1,120 @@
+name: Test Android 6 VPN startup and shutdown
+on:
+  push:
+    branches: [fix/vk-account-windows]
+    paths: [.github/workflows/android-6-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  api23:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APK: openWDTT-v0.5.8-beta.8-android6-universal.apk
+      PACKAGE: net.openwdtt.legacy
+    steps:
+      - name: Wait for the signed APK
+        run: |
+          set -euo pipefail
+          for attempt in {1..45}; do
+            if gh release download v0.5.8-beta.8 -R "$GITHUB_REPOSITORY" -p "$APK" --clobber; then
+              test -s "$APK"
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare VPN startup smoke test
+        run: |
+          cat > /tmp/openwdtt-vpn-test.py <<'PY'
+          import os
+          import re
+          import subprocess
+          import time
+          import xml.etree.ElementTree as ET
+
+          def adb(*args):
+              return subprocess.check_output(["adb", *args], text=True)
+
+          def tap(label, optional=False, verify_only=False):
+              for _ in range(8 if not optional else 2):
+                  adb("shell", "uiautomator", "dump", "/sdcard/openwdtt-ui.xml")
+                  xml = ET.fromstring(adb("shell", "cat", "/sdcard/openwdtt-ui.xml"))
+                  for node in xml.iter("node"):
+                      if (node.get("text") or "").casefold() == label.casefold():
+                          if verify_only:
+                              return
+                          x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+                          adb("shell", "input", "tap", str((x1 + x2)//2), str((y1 + y2)//2))
+                          return
+                  time.sleep(0.5)
+              if not optional:
+                  raise RuntimeError("Missing UI control: " + label + " | visible labels: " + str([n.get("text") for n in xml.iter("node") if n.get("text")]))
+
+          tap("DENY", optional=True)
+          tap("Профили")
+          tap("Ссылка или профиль")
+          adb("shell", "input", "text", "wdtt://192.0.2.1:56000:56001:9000:test-key:test-hash")
+          adb("shell", "input", "keyevent", "4")
+          tap("Импортировать")
+          tap("Выбрать")
+          tap("RAW")
+          tap("Потоков: 9", verify_only=True)
+          adb("shell", "uiautomator", "dump", "/sdcard/openwdtt-ui.xml")
+          xml = ET.fromstring(adb("shell", "cat", "/sdcard/openwdtt-ui.xml"))
+          slider = next(n for n in xml.iter("node") if n.get("class") == "android.widget.SeekBar")
+          left, top, right, bottom = map(int, re.findall(r"\d+", slider.get("bounds", "")))
+          adb("shell", "input", "tap", str(left + (right - left) * 3 // 5), str((top + bottom) // 2))
+          tap("Потоков: 36", verify_only=True)
+          width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+          x = str(width // 2)
+          lower, upper = str(height * 4 // 5), str(height // 2)
+          adb("shell", "input", "swipe", x, lower, x, upper, "450")
+          tap("Сохранить мощность")
+          adb("shell", "input", "swipe", x, upper, x, lower, "450")
+          adb("logcat", "-c")
+          tap("Подключить")
+          tap("OK", optional=True)
+          for _ in range(20):
+              logs = adb("logcat", "-d", "-s", "WDTT:D", "AndroidRuntime:E")
+              if "FATAL EXCEPTION" in logs and ("Process: " + os.environ["PACKAGE"] + ",") in logs:
+                  raise RuntimeError(logs)
+              if "TunnelManager.start() called" in logs:
+                  time.sleep(5)
+                  logs = adb("logcat", "-d", "-s", "AndroidRuntime:E")
+                  assert "Process: " + os.environ["PACKAGE"] + "," not in logs, logs
+                  tap("Остановить")
+                  time.sleep(3)
+                  tap("Подключить", verify_only=True)
+                  logs = adb("logcat", "-d", "-s", "AndroidRuntime:E")
+                  assert "Process: " + os.environ["PACKAGE"] + "," not in logs, logs
+                  tap("Потоков: 36", verify_only=True)
+                  print("API 23: selected and saved 36 VK Teams workers")
+                  print("API 23: RAW reached TunnelManager.start and stopped without a fatal crash")
+                  break
+              time.sleep(1)
+          else:
+              raise RuntimeError("The VPN service did not reach TunnelManager.start")
+          PY
+      - name: Install and exercise VPN startup on Marshmallow
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 23
+          target: default
+          arch: x86
+          disable-animations: true
+          script: |
+            adb install "$APK"
+            adb shell dumpsys deviceidle whitelist +$PACKAGE
+            adb logcat -c
+            adb shell am start -W -n "$PACKAGE/com.wdtt.client.MainActivity"
+            sleep 4
+            python3 /tmp/openwdtt-vpn-test.py
+            adb logcat -d -s AndroidRuntime:E > android-runtime.log
+            if grep -F "Process: $PACKAGE," android-runtime.log; then cat android-runtime.log; exit 1; fi

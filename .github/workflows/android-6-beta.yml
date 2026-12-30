@@ -1,0 +1,201 @@
+name: Build openWDTT Android 6 compatibility beta
+on:
+  push:
+    branches: [fix/vk-account-windows]
+    paths: [.github/workflows/android-6-beta.yml]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          path: android-source
+          repository: SpaceNeuroX/proxy-turn-vk-android
+          ref: 81179e5476d5a761872479383e82a7404f64beb0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Build universal Android 6 APK
+        working-directory: android-source
+        run: |
+          set -Eeuo pipefail
+          build_log="$RUNNER_TEMP/android6-build.log"
+          exec > >(tee "$build_log") 2>&1
+          trap 'sleep 1; tail -35 "$build_log" | while IFS= read -r line; do printf "::error::%s\n" "${line//%/%25}"; done' ERR
+          python3 ../packaging/android/apply-ui.py .
+          sed -i 's/applicationId = "net.qwdtt.client"/applicationId = "net.openwdtt.legacy"/; s/versionName = "1.5.1"/versionName = "0.5.8-beta.6"/; s/versionCode = 46/versionCode = 56/; s/isEnable = true/isEnable = false/; s/minSdk = 28/minSdk = 23/; /minSdk = 23/a\        ndk { abiFilters.addAll(targetAbis) }' app/build.gradle.kts
+          sed -i 's/android:label="qWDTT/android:label="openWDTT/g' app/src/main/AndroidManifest.xml
+          cat >> app/src/test/java/com/wdtt/client/LanBypassTest.kt <<'EOF'
+
+          class LegacyProfileImportTest {
+              @Test
+              fun readsLegacyProfileAndRejectsIncompleteLinks() {
+                  val profile = requireNotNull(parseLegacyWdttProfile("wdtt://example.test:56000:56001:9000:test-key:test-hash"))
+                  assertEquals("example.test:56000", profile.peer)
+                  assertEquals(9000, profile.listenPort)
+                  assertEquals("test-key", profile.password)
+                  assertEquals("test-hash", profile.vkHashes)
+                  assertEquals(null, parseLegacyWdttProfile("wdtt://example.test:56000"))
+              }
+          }
+          EOF
+          grep -rl 'net.openwdtt.lanbeta' app/src/main | xargs -r sed -i 's/net.openwdtt.lanbeta/net.openwdtt.legacy/g'
+          sed -i '/^  x86_64)/i\  x86)\n    GOARCH="386"\n    CLANG_PREFIX="i686-linux-android"\n    ;;' scripts/build-go-lib.sh
+          install -Dm644 /etc/ssl/certs/ca-certificates.crt app/src/main/assets/legacy-ca-certificates.pem
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          root = Path("app/src/main/java/com/wdtt/client")
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          xml, count = re.subn(
+              r'(?ms)^[ \t]*<service\s+android:name="\.QuickToggleTileService".*?</service>\n',
+              "", manifest.read_text(),
+          )
+          assert count == 1
+          manifest.write_text(xml)
+          gradle = Path("app/build.gradle.kts")
+          build = gradle.read_text()
+          assert build.count("    compileOptions {") == 1
+          assert build.count("dependencies {") == 1
+          build = build.replace("    compileOptions {", "    compileOptions {\n        isCoreLibraryDesugaringEnabled = true")
+          build = build.replace(
+              "dependencies {",
+              'dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")',
+          )
+          gradle.write_text(build)
+          tunnel = root / "tunnel/TunnelService.kt"
+          code, count = re.subn(
+              r'(?m)^[ \t]*QuickToggleTileService\.requestTileUpdate\(applicationContext\)\n',
+              "", tunnel.read_text(),
+          )
+          assert count == 2
+          assert code.count("stopForeground(STOP_FOREGROUND_REMOVE)") == 2
+          tunnel.write_text(code.replace("stopForeground(STOP_FOREGROUND_REMOVE)", "stopForeground(true)"))
+          manager = root / "tunnel/TunnelManager.kt"
+          code = manager.read_text()
+          marker = '                env["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir'
+          assert code.count(marker) == 1
+          manager.write_text(code.replace(marker, marker + """
+                          val caBundle = java.io.File(context.filesDir, "legacy-ca-certificates.pem")
+                          context.assets.open("legacy-ca-certificates.pem").use { source ->
+                              caBundle.outputStream().use { target -> source.copyTo(target) }
+                          }
+                          env["SSL_CERT_FILE"] = caBundle.absolutePath
+          """.rstrip()))
+          (root / "QuickToggleTileService.kt").unlink()
+          assert not any("QuickToggleTileService" in path.read_text() for path in root.rglob("*.kt"))
+          for path in root.rglob("*.kt"):
+              original = path.read_text()
+              updated = re.sub(r"\b(proc|process|pingProcess|it)\.isAlive\b", r"\1.isAliveCompat()", original)
+              updated = updated.replace(".destroyForcibly()", ".destroyCompat()")
+              updated = re.sub(r"\.waitFor\((\d+), TimeUnit\.MILLISECONDS\)", r".waitMillisCompat(\1)", updated)
+              if updated != original:
+                  package = "package com.wdtt.client"
+                  assert package in updated
+                  path.write_text(updated)
+          (root / "LegacyProcess.kt").write_text("""
+          package com.wdtt.client
+
+          internal fun Process.isAliveCompat(): Boolean = try {
+              exitValue()
+              false
+          } catch (_: IllegalThreadStateException) {
+              true
+          }
+
+          internal fun Process.destroyCompat() {
+              if (android.os.Build.VERSION.SDK_INT >= 26) destroyForcibly() else destroy()
+          }
+
+          internal fun Process.waitMillisCompat(millis: Long): Boolean {
+              val end = android.os.SystemClock.elapsedRealtime() + millis
+              while (isAliveCompat() && android.os.SystemClock.elapsedRealtime() < end) Thread.sleep(25)
+              return !isAliveCompat()
+          }
+          """)
+          PY
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease -PtargetAbis=arm64-v8a,armeabi-v7a,x86_64,x86 --no-daemon
+          mkdir android-assets
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key="$RUNNER_TEMP/openwdtt-android.p12"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          keytool -genkeypair -storetype PKCS12 -keystore "$key" -storepass "$password" -alias openwdtt -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=openWDTT Android Test"
+          apk=openWDTT-v0.5.8-beta.6-android6-universal.apk
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-pass "pass:$password" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "android-assets/$apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose --min-sdk-version 23 "android-assets/$apk" | tee "$RUNNER_TEMP/apk-signature.txt"
+          for scheme in v1 v2 v3; do
+            grep -Eq "Verified using $scheme scheme .*: true" "$RUNNER_TEMP/apk-signature.txt"
+          done
+          "$tools/zipalign" -c -P 16 4 "android-assets/$apk"
+          badging=$("$tools/aapt" dump badging "android-assets/$apk")
+          grep -q "package: name='net.openwdtt.legacy'" <<<"$badging"
+          grep -Fx "sdkVersion:'23'" <<<"$badging"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            grep '^native-code:' <<<"$badging" | grep -F "'$abi'"
+            unzip -l "android-assets/$apk" "lib/$abi/libclient.so"
+          done
+          ! grep -Eq "^application-debuggable|^split=" <<<"$badging"
+          unzip -l "android-assets/$apk" assets/legacy-ca-certificates.pem
+          unzip -l "android-assets/$apk" lib/arm64-v8a/libclient.so
+          python3 - "android-assets/$apk" <<'PY'
+          import re
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              dex = [apk.read(name) for name in apk.namelist() if re.fullmatch(r"classes[0-9]*\.dex", name)]
+          assert dex, "APK does not contain DEX bytecode"
+          # Desugaring may also generate platform conversion bridges for newer Android versions.
+          assert any(b"Lj$/util/Optional;" in code for code in dex), "APK lacks desugared Optional"
+          print("APK includes the desugared Optional implementation")
+          PY
+          (cd android-assets && sha256sum "$apk" > SHA256SUMS-android6-universal.txt)
+      - uses: actions/upload-artifact@v5
+        with:
+          name: openWDTT-v0.5.8-beta.6-android6-universal
+          path: android-source/android-assets/
+          if-no-files-found: error
+  attach:
+    needs: apk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: openWDTT-v0.5.8-beta.6-android6-universal
+          path: android-assets
+      - name: Attach the standalone package to the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd android-assets
+          sha256sum -c SHA256SUMS-android6-universal.txt
+          for attempt in {1..45}; do
+            if gh release upload v0.5.8-beta.6 -R "$GITHUB_REPOSITORY" ./*.apk SHA256SUMS-android6-universal.txt; then
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1

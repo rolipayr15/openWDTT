@@ -138,6 +138,8 @@ function setBusy(btn, busy, busyText) {
 window.addEventListener('load', async () => {
   initTheme().catch(e => console.error('initTheme:', e));
 
+  syncVKMode();
+
   // Вкладки — не зависят от бэкенда.
   document.querySelectorAll('.tab').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -148,6 +150,7 @@ window.addEventListener('load', async () => {
   window.runtime.EventsOn('log', onLog);
   window.runtime.EventsOn('tunnel:status', onTunnelStatus);
   window.runtime.EventsOn('tunnel:workers', onWorkers);
+  window.runtime.EventsOn('vk:account', name => { document.getElementById('vk-account-name').textContent = name; });
   window.runtime.EventsOn('tunnel:captcha', onCaptcha);
   window.runtime.EventsOn('tunnel:captcha:done', onCaptchaDone);
   window.runtime.EventsOn('socks:status', onSocksStatus);
@@ -176,6 +179,44 @@ window.addEventListener('load', async () => {
       if (card) card.style.display = 'none';
     }
   } catch (e) { console.error('GpuSupported:', e); }
+
+  try {
+    if (await window.go.main.App.WindowsVPNSupported()) {
+      document.getElementById('full-vpn-row').style.display = '';
+      const mode = document.getElementById('full-vpn');
+      const linux = await window.go.main.App.VPNEnabledByDefault();
+      for (const value of ['raw', 'raw-tcp']) {
+        document.querySelector(`#tunnel-transport option[value="${value}"]`).hidden = !linux;
+      }
+      const savedMode = localStorage.getItem('windtt-full-vpn');
+      mode.checked = savedMode === null
+        ? linux
+        : savedMode === 'true';
+      mode.addEventListener('change', async () => {
+        const requested = mode.checked;
+        mode.disabled = true;
+        try {
+          if (state.tunnelRunning) {
+            const error = await window.go.main.App.SetWindowsVPNMode(requested);
+            if (error) throw new Error(error);
+          }
+          localStorage.setItem('windtt-full-vpn', String(requested));
+        } catch (error) {
+          mode.checked = !requested;
+          showToast(String(error), 'error');
+          log(String(error), 'error');
+        } finally {
+          mode.disabled = false;
+        }
+      });
+    }
+  } catch (e) { console.error('WindowsVPNSupported:', e); }
+
+  try {
+    const supported = await window.go.main.App.VKAccountSupported();
+    document.getElementById('vk-account-settings').hidden = !supported;
+    document.querySelector('#captcha-mode option[value="account"]').disabled = !supported;
+  } catch (e) { console.error('VKAccountSupported:', e); }
 
   // Загружаем конфиг и заполняем поля
   try {
@@ -216,7 +257,7 @@ window.addEventListener('load', async () => {
     document.getElementById('help-text').textContent = helpText(ver);
     const sv = document.getElementById('sidebar-version');
     if (sv) sv.textContent = 'v' + ver;
-    log('WinDTT v' + ver + ' запущен', 'success');
+    log('openWDTT v' + ver + ' запущен', 'success');
   } catch (e) { console.error('GetVersion:', e); }
   
   // Добавляем события для поля ввода правил
@@ -260,6 +301,7 @@ function switchTab(name) {
   const panel = document.getElementById('tab-' + name);
   panel.classList.remove('hidden');
   panel.classList.add('active');
+  document.querySelector('.content').scrollTo({ top: 0, behavior: 'instant' });
 
   // Обновляем заголовок и подзаголовок в шапке
   const meta = TAB_META[name] || { title: name, sub: '' };
@@ -394,6 +436,7 @@ function collectProfile() {
     listen:       getVal('listen') || DEFAULTS.listen,
     captcha_mode: setSel('captcha-mode', DEFAULTS.captcha),
     obfs_mode:    setSel('obfs-mode', DEFAULTS.obfs),
+    transport:    setSel('tunnel-transport', 'auto') || 'auto',
   };
 }
 
@@ -411,8 +454,10 @@ function applyProfile(p) {
     if (!el) return;
     el.value = v || '';
   };
-  setOpt('captcha-mode', p.captcha_mode);
-  setOpt('obfs-mode', p.obfs_mode);
+  setOpt('captcha-mode', p.captcha_mode || (p.vk ? 'auto' : 'teams'));
+  syncVKMode();
+  setOpt('obfs-mode', p.obfs_mode || DEFAULTS.obfs);
+  setOpt('tunnel-transport', p.transport || 'auto');
 }
 
 // Сбрасывает поля подключения к пустым значениям.
@@ -420,7 +465,10 @@ function clearForm() {
   setVkHashes('');
   const direct = (id) => { const el = document.getElementById(id); if (el) el.value = ''; };
   direct('srv'); direct('sec'); direct('n-workers'); direct('listen');
-  direct('captcha-mode'); direct('obfs-mode');
+  document.getElementById('captcha-mode').value = DEFAULTS.captcha;
+  document.getElementById('obfs-mode').value = DEFAULTS.obfs;
+  syncVKMode();
+  document.getElementById('tunnel-transport').value = 'auto';
 }
 
 // Снимок текущей формы в виде «профиля» (без имени) для dirty-проверки.
@@ -433,7 +481,8 @@ function formSnapshot() {
 function profilesEqual(a, b) {
   if (!a || !b) return false;
   return ['vk','srv','sec','n','listen','captcha_mode','obfs_mode']
-    .every(k => (a[k] || '') === (b[k] || ''));
+    .every(k => (a[k] || '') === (b[k] || '')) &&
+    (a.transport || 'auto') === (b.transport || 'auto');
 }
 
 // Есть ли несохранённые изменения относительно загруженного профиля?
@@ -671,6 +720,8 @@ async function parseWdtt() {
   if (r.ok) {
     setVal('srv', r.server);
     setVkHashes(r.hash);
+    document.getElementById('captcha-mode').value = r.hash ? 'auto' : 'teams';
+    syncVKMode();
     setVal('sec', r.secret);
     log('wdtt:// → ' + r.server, 'success');
   } else {
@@ -697,7 +748,7 @@ async function importQwdtt(link) {
     sec: r.secret,
     n: r.workers,
     listen: r.listen,
-    captcha_mode: 'auto',
+    captcha_mode: r.hashes ? 'auto' : 'teams',
     obfs_mode: 'audio',
   };
   await window.go.main.App.SaveProfile(p);
@@ -716,6 +767,19 @@ async function importQwdtt(link) {
 
 // ── Туннель ────────────────────────────────────────────────────────────────────
 
+async function signOutVK() {
+  const err = await window.go.main.App.SignOutVK();
+  if (err) {
+    showToast(err, 'error');
+    return;
+  }
+  document.getElementById('vk-account-name').textContent = 'Сессия VK удалена';
+}
+
+function syncVKMode() {
+  document.getElementById('vk-link-field').hidden = getVal('captcha-mode') === 'teams';
+}
+
 async function connect() {
   const vk  = getVkHashes();
   const srv = getVal('srv').trim();
@@ -725,7 +789,7 @@ async function connect() {
   const cm  = document.getElementById('captcha-mode').value;
   const om  = document.getElementById('obfs-mode')?.value || DEFAULTS.obfs;
 
-  if (!vk)  { log('Введите VK хеш!',    'error'); return; }
+  if (!vk && cm !== 'teams')  { log('Введите VK хеш!',    'error'); return; }
   if (!srv) { log('Введите адрес VPS!', 'error'); return; }
   if (!sec) { log('Введите Secret!',    'error'); return; }
 
@@ -743,7 +807,11 @@ async function connect() {
     const deviceID = cfg.device_id || '';
 
     log('Подключение → ' + srv, 'info');
-    const err = await window.go.main.App.TunnelStart(hash, srv, sec, n, lst, cm, deviceID, om);
+    const fullVPN = document.getElementById('full-vpn').checked;
+    if (fullVPN && document.getElementById('px-sysproxy').checked) {
+      await window.go.main.App.SystemProxyDisable();
+    }
+    const err = await window.go.main.App.TunnelStart(hash, srv, sec, n, lst, cm, deviceID, om, getVal('tunnel-transport') || 'auto', fullVPN);
     if (err) {
       log('Ошибка: ' + err, 'error');
       showToast('Не удалось подключиться: ' + err);
@@ -1106,7 +1174,7 @@ let routingDraft = [];
 // types: geosite/geoip (из ruleset:...), domain, domain-suffix, keyword, regex, cidr, ip.
 function splitRule(rule) {
   const s = rule || '';
-  const m = /^(ruleset:|domain-suffix:|domain:|keyword:|regex:|cidr:|ip:)/i.exec(s);
+  const m = /^(ruleset:|domain-suffix:|domain:|keyword:|regex:|cidr:|ip:|process:)/i.exec(s);
   if (!m) return {type: s, value: ''};
   const prefix = m[1].toLowerCase();
   if (prefix === 'ruleset:') {
@@ -1214,7 +1282,7 @@ function addRoutingRule() {
   let rule = (inp.value || '').trim();
   if (!rule) { showToast('Введите правило!'); return; }
   // Нормализуем правило: если нет известного префикса, добавляем "ruleset:"
-  if (!/^(ruleset:|domain-suffix:|domain:|keyword:|regex:|cidr:|ip:)/i.test(rule)) {
+  if (!/^(ruleset:|domain-suffix:|domain:|keyword:|regex:|cidr:|ip:|process:)/i.test(rule)) {
     rule = 'ruleset:' + rule;
   }
   routingDraft.push({ rule, policy: 'proxy', enable: true });
@@ -1268,6 +1336,7 @@ const INLINE_RULE_EXAMPLES = [
   'keyword:example',
   'regex:\\.example\\.com$',
   'cidr:10.0.0.0/8',
+  'process:example.exe',
   'ip:1.2.3.4',
 ];
 
@@ -1963,7 +2032,7 @@ function escAttr(s) {
 
 // ── Help text ─────────────────────────────────────────────────────────────────
 function helpText(ver) {
-  return `WinDTT  v${ver}
+  return `openWDTT  v${ver}
 WireGuard over VK TURN — туннель через звонки VK
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

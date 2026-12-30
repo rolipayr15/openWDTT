@@ -1,0 +1,55 @@
+name: Attach verified v0.5.4 test packages
+on:
+  push:
+    branches: [fix/vk-account-windows]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  packages:
+    if: github.event.head_commit.message == 'Attach verified v0.5.4 binaries'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify both source runs passed on the same commit
+        run: |
+          for run in 48633634889 48633634869; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion + " " + .head_sha')
+            [[ "$result" == "success a2a73454c09a2ff268c650dc0d370cff2dde5b4e" ]]
+          done
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48633634889
+          pattern: openWDTT-transport-*
+          merge-multiple: true
+          path: packages
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48633634869
+          pattern: WinDTT-v0.5.4-*
+          merge-multiple: true
+          path: packages
+      - name: Check packages and attach them to the test tag
+        run: |
+          cd packages
+          desktop=(WinDTT-v0.5.4-windows-{x64,arm64}.zip WinDTT-v0.5.4-linux-{x64,arm64}.tar.gz)
+          for asset in "${desktop[@]}"; do
+            mv -- "$asset" "openWDTT-${asset#WinDTT-}"
+          done
+          desktop=("${desktop[@]/WinDTT-/openWDTT-}")
+          transport=(linux-{386,amd64,arm,arm64,riscv64} windows-{386,amd64,arm64} darwin-{amd64,arm64} freebsd-{amd64,arm64} openbsd-amd64 netbsd-amd64 dragonfly-amd64)
+          files=("${desktop[@]}")
+          for target in "${transport[@]}"; do
+            files+=("openWDTT-transport-$target.tar.gz")
+          done
+          for asset in "${files[@]}"; do
+            test -s "$asset"
+          done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create v0.5.4 "${files[@]}" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "openWDTT v0.5.4 — сборки для тестирования" \
+            --notes '4 настольных клиента Windows и Linux x64/ARM64 и 15 отдельных архивов консольного транспорта. Экспериментальный RAW IPv4 для системного VPN на Linux. Выберите RAW IP в поле транспорта и укажите порт RAW на сервере (обычно 56003). Проверка с реальным VK TURN на FurrOS ещё нужна. Бинарники собраны из a2a7345.'

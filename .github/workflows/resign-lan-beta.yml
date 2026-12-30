@@ -1,0 +1,45 @@
+name: Verify and re-sign openWDTT LAN beta
+on:
+  push:
+    branches: [fix/vk-account-windows]
+    paths: [.github/workflows/resign-lan-beta.yml]
+permissions:
+  contents: write
+jobs:
+  resign:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APK: openWDTT-v0.5.8-beta.1-android17-arm64-v8a.apk
+      RELEASE_TAG: v0.5.8-beta.1
+    steps:
+      - name: Verify original and sign with all three APK schemes
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          mkdir input output
+          gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" -D input -p "$APK" -p SHA256SUMS-android17-arm64.txt
+          (cd input && sha256sum -c SHA256SUMS-android17-arm64.txt)
+          "$tools/apksigner" verify --verbose "input/$APK"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          key="$RUNNER_TEMP/openwdtt.p12"
+          keytool -genkeypair -storetype PKCS12 -keystore "$key" -storepass "$password" -alias openwdtt -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=openWDTT Android LAN Beta"
+          "$tools/apksigner" sign --ks "$key" --ks-pass "pass:$password" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "output/$APK" "input/$APK"
+          "$tools/apksigner" verify --verbose --min-sdk-version 23 "output/$APK" | tee "$RUNNER_TEMP/signature.txt"
+          for scheme in v1 v2 v3; do
+            grep -Eq "Verified using $scheme scheme .*: true" "$RUNNER_TEMP/signature.txt"
+          done
+          "$tools/zipalign" -c -P 16 4 "output/$APK"
+          (cd output && sha256sum "$APK" > SHA256SUMS-android17-arm64.txt)
+      - name: Replace and verify published assets
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" output/"$APK" output/SHA256SUMS-android17-arm64.txt --clobber
+          mkdir published
+          gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" -D published -p "$APK" -p SHA256SUMS-android17-arm64.txt
+          (cd published && sha256sum -c SHA256SUMS-android17-arm64.txt)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 23 "published/$APK"

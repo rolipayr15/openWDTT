@@ -1,0 +1,31 @@
+name: Verify published Android beta.2
+on:
+  push:
+    branches: [fix/vk-account-windows]
+    paths: [.github/workflows/verify-published-beta2.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APK: openWDTT-v0.5.8-beta.2-android17-arm64-v8a.apk
+    steps:
+      - name: Verify public release download and all three signatures
+        run: |
+          set -euo pipefail
+          mkdir published
+          cd published
+          curl --fail --silent --show-error --location --remote-name "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.5.8-beta.2/$APK"
+          gh release download v0.5.8-beta.2 -R "$GITHUB_REPOSITORY" -p SHA256SUMS-android17-arm64.txt
+          sha256sum -c SHA256SUMS-android17-arm64.txt
+          sha256sum "$APK"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 23 "$APK" | tee verification.txt
+          for scheme in v1 v2 v3; do
+            grep -Eq "Verified using $scheme scheme .*: true" verification.txt
+          done
