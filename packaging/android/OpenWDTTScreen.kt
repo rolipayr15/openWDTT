@@ -98,6 +98,7 @@ fun MainScreen(
                     if (running) {
                         Text("Статистика транспорта не подтверждает доступ к сайтам.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    OpenWorkerPower(settingsStore, busy)
                     OpenSettings(settingsStore, themeMode, onThemeChange, isDynamicColor, onDynamicColorChange)
                     OpenRoutes(settingsStore)
                 }

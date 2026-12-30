@@ -6,13 +6,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -47,6 +50,57 @@ private fun Edit(label: String, saved: String, secret: Boolean = false, save: (S
         visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
     )
     if (value != saved) TextButton(onClick = { save(value) }) { Text("Сохранить") }
+}
+
+@Composable
+fun OpenWorkerPower(store: SettingsStore, busy: Boolean) {
+    val teams by store.vkTeamsCreds.collectAsStateWithLifecycle(initialValue = false)
+    if (!teams) return
+
+    val context = LocalContext.current
+    val profiles = remember(context) { ProfilesStore(context) }
+    val scope = rememberCoroutineScope()
+    val profileId by store.currentProfileId.collectAsStateWithLifecycle(initialValue = "")
+    val saved by store.workersPerHash.collectAsStateWithLifecycle(
+        initialValue = SettingsStore.WORKERS_PER_VK_GROUP,
+    )
+    val groupSize = SettingsStore.WORKERS_PER_VK_GROUP
+    val maxCalls = SettingsStore.TEAMS_MAX_WORKERS / groupSize
+    val savedCalls = SettingsStore.teamsWorkers(saved) / groupSize
+    var calls by rememberSaveable(profileId, savedCalls) { mutableIntStateOf(savedCalls) }
+    var saving by remember { mutableStateOf(false) }
+
+    Panel("Мощность VK Teams") {
+        Text("Потоков: ${calls * groupSize}")
+        Slider(
+            value = calls.toFloat(),
+            onValueChange = { calls = it.roundToInt() },
+            valueRange = 1f..maxCalls.toFloat(),
+            steps = maxCalls - 2,
+            enabled = !busy && !saving,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Звонков: $calls. Настройка применяется при следующем подключении.")
+        if (calls != savedCalls) {
+            Button(
+                enabled = !busy && !saving,
+                onClick = {
+                    val workers = calls * groupSize
+                    saving = true
+                    scope.launch {
+                        try {
+                            if (store.currentProfileId.first() == profileId) {
+                                profiles.saveProfileWorkers(profileId, workers)
+                                store.saveWorkersPerHash(workers)
+                            }
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            ) { Text("Сохранить мощность") }
+        }
+    }
 }
 
 @Composable

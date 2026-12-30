@@ -64,6 +64,31 @@ settings.write_text(text.replace(flow, flow + """
     }
 """))
 
+settings_text = settings.read_text()
+workers = '    val workersPerHash: Flow<Int> = dataStore.data.map { it[WORKERS_PER_HASH] ?: 9 }'
+assert settings_text.count(workers) == 1
+settings.write_text(settings_text.replace(workers, workers + """
+
+    suspend fun saveWorkersPerHash(value: Int) {
+        dataStore.edit { it[WORKERS_PER_HASH] = teamsWorkers(value) }
+    }
+"""))
+
+profiles = kotlin / "profiles/ProfilesStore.kt"
+profiles_text = profiles.read_text()
+marker = "    // Apply profile: save to SettingsStore"
+assert profiles_text.count(marker) == 1
+profiles.write_text(profiles_text.replace(marker, """    suspend fun saveProfileWorkers(id: String, value: Int) {
+        if (id.isBlank()) return
+        dataStore.edit { prefs ->
+            if (prefs[nameKey(id)] != null) {
+                prefs[workersKey(id)] = SettingsStore.teamsWorkers(value)
+            }
+        }
+    }
+
+""" + marker))
+
 for relative in ("tunnel/RawTunVpnService.kt", "tunnel/WireGuardHelper.kt", "settings/BypassRoutes.kt"):
     path = kotlin / relative
     text = path.read_text()
