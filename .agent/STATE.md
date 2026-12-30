@@ -1,9 +1,9 @@
 # State — the single source of "now".
 
-Session: 32
-Focus: Android 6 TLS trust and VPN service shutdown
-Active: Android 6 beta.6 desugars Java library APIs and checks for the desugared Optional implementation in packaged DEX.
-Next: Verify beta.6 against VK Teams on the affected Android 6 device. Desktop connectivity triage and maintenance remain pending.
+Session: 33
+Focus: openWDTT Android beta.7 publication
+Active: Standard and Lite Android APKs share beta.7 metadata, built and verified from one workflow.
+Next: Verify beta.7 against VK Teams on the affected Android 6 device. Desktop connectivity triage and maintenance remain pending.
 Blocked: Cloud lacks /dev/net/tun and prior live VK authorization was refused by its network.
 
 ## Watch-outs

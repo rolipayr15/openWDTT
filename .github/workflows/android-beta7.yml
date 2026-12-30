@@ -57,7 +57,7 @@ jobs:
         working-directory: android-source
         run: |
           set -Eeuo pipefail
-          build_log="$RUNNER_TEMP/android6-build.log"
+          build_log="$RUNNER_TEMP/android-build.log"
           exec > >(tee "$build_log") 2>&1
           trap 'sleep 1; tail -35 "$build_log" | while IFS= read -r line; do printf "::error::%s\n" "${line//%/%25}"; done' ERR
           python3 ../packaging/android/apply-ui.py .
@@ -168,7 +168,7 @@ jobs:
           apk="openWDTT-v0.5.8-beta.7-$APK_SUFFIX.apk"
           "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" sign --ks "$key" --ks-pass "pass:$password" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "android-assets/$apk" "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" verify --verbose --min-sdk-version "$APK_MIN_SDK" "android-assets/$apk" | tee "$RUNNER_TEMP/apk-signature.txt"
+          "$tools/apksigner" verify --verbose --min-sdk-version 23 "android-assets/$apk" | tee "$RUNNER_TEMP/apk-signature.txt"
           for scheme in v1 v2 v3; do
             grep -Eq "Verified using $scheme scheme .*: true" "$RUNNER_TEMP/apk-signature.txt"
           done
