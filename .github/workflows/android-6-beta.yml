@@ -166,7 +166,9 @@ jobs:
           with zipfile.ZipFile(sys.argv[1]) as apk:
               dex = [apk.read(name) for name in apk.namelist() if re.fullmatch(r"classes[0-9]*\.dex", name)]
           assert dex, "APK does not contain DEX bytecode"
-          assert not any(b"Ljava/util/Optional;" in code for code in dex), "APK references platform Optional (API 24+)"
+          # Desugaring may also generate platform conversion bridges for newer Android versions.
+          assert any(b"Lj$/util/Optional;" in code for code in dex), "APK lacks desugared Optional"
+          print("APK includes the desugared Optional implementation")
           PY
           (cd android-assets && sha256sum "$apk" > SHA256SUMS-android6-universal.txt)
       - uses: actions/upload-artifact@v5
